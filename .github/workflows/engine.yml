@@ -1,0 +1,34 @@
+name: Build sound engine
+on:
+  push:
+    branches: [main]
+    paths: ['engine/**', '.github/workflows/engine.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          cd engine
+          set +e
+          ./build.sh > "$RUNNER_TEMP/out/log.txt" 2>&1
+          echo "exit $?" >> "$RUNNER_TEMP/out/log.txt"
+          cp go.mod go.sum "$RUNNER_TEMP/out/" 2>/dev/null
+          [ -f out/libsender.so ] && gzip -9 -c out/libsender.so > "$RUNNER_TEMP/out/libsender.so.gz"
+          true
+      - name: Publish result to the engine-build branch
+        run: |
+          cd "$RUNNER_TEMP/out"
+          git init -q -b engine-build
+          git add -A
+          git -c user.name=actions -c user.email=actions@users.noreply.github.com commit -qm "engine build for $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" engine-build

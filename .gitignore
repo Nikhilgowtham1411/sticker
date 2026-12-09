@@ -3,3 +3,5 @@ build/
 *.idsig
 sound/node_modules/
 sound/auth/
+engine/vendor/
+engine/out/

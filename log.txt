@@ -1,0 +1,58 @@
++ [ -f go.mod ]
++ go get go.mau.fi/whatsmeow@latest modernc.org/sqlite@latest google.golang.org/protobuf@latest
+go: downloading google.golang.org/protobuf v1.36.12
+go: downloading modernc.org/sqlite v1.64.0
+go: downloading go.mau.fi/whatsmeow v0.0.0-20261208180039-2e604102efac
+go: downloading github.com/beeper/argo-go v1.1.2
+go: downloading github.com/google/uuid v1.6.0
+go: downloading github.com/rs/zerolog v1.35.1
+go: downloading go.mau.fi/libsignal v0.2.3
+go: downloading go.mau.fi/util v0.11.1
+go: downloading golang.org/x/crypto v0.59.0
+go: downloading golang.org/x/net v0.62.0
+go: downloading golang.org/x/sync v0.25.0
+go: downloading golang.org/x/sys v0.50.0
+go: downloading modernc.org/libc v1.80.1
+go: downloading github.com/elliotchance/orderedmap/v3 v3.1.0
+go: downloading github.com/vektah/gqlparser/v2 v2.5.27
+go: downloading filippo.io/edwards25519 v1.2.0
+go: downloading github.com/mattn/go-colorable v0.1.14
+go: downloading github.com/coder/websocket v1.8.15
+go: downloading github.com/mattn/go-isatty v0.0.24
+go: downloading github.com/dustin/go-humanize v1.1.0
+go: downloading github.com/ncruces/go-strftime v1.1.0
+go: downloading modernc.org/mathutil v1.7.1
+go: downloading modernc.org/memory v1.12.1
+go: downloading golang.org/x/text v0.44.0
+go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
++ go mod tidy
+go: downloading github.com/google/go-cmp v0.7.0
+go: downloading github.com/google/pprof v0.0.0-20261016150608-1facf8f91b50
+go: downloading modernc.org/fileutil v1.4.0
+go: downloading github.com/petermattis/goid v0.0.0-20261109124353-7cfa343ad0ab
+go: downloading golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4
+go: downloading github.com/DATA-DOG/go-sqlmock v1.5.2
+go: downloading github.com/stretchr/testify v1.12.0
+go: downloading golang.org/x/tools v0.52.1-0.20261106145633-d407941a339a
+go: downloading modernc.org/cc/v4 v4.30.6-0.20261101114202-1b9d1a076f6b
+go: downloading modernc.org/ccgo/v4 v4.38.1
+go: downloading modernc.org/goabi0 v0.2.0
+go: downloading github.com/mattn/go-sqlite3 v1.14.53
+go: downloading github.com/andreyvit/diff v0.0.0-20170406064948-c7f18ee00883
+go: downloading modernc.org/opt v0.2.0
+go: downloading modernc.org/sortutil v1.2.1
+go: downloading modernc.org/strutil v1.2.1
+go: downloading modernc.org/token v1.1.0
+go: downloading golang.org/x/mod v0.43.0
+go: downloading modernc.org/gc/v2 v2.6.5
+go: downloading gopkg.in/yaml.v3 v3.0.1
+go: downloading github.com/sergi/go-diff v1.3.1
+go: downloading modernc.org/gc/v3 v3.2.0
+go: downloading github.com/agnivade/levenshtein v1.2.1
+go: downloading github.com/hashicorp/golang-lru/v2 v2.0.7
++ go mod vendor
++ python3 patch.py
++ go test -mod=vendor ./...
+ok  	stickerengine	0.010s
++ CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -mod=vendor -trimpath -ldflags=-s -w -o out/libsender.so .
+exit 0

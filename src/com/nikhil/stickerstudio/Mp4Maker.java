@@ -11,7 +11,7 @@ import java.util.List;
 final class Mp4Maker {
     private static final int SIZE = 512, FPS = 20;
 
-    private static final class Pcm {
+    static final class Pcm {
         byte[] data;
         int rate, channels;
     }
@@ -22,12 +22,12 @@ final class Mp4Maker {
         int flags;
     }
 
-    private static final class Track {
+    static final class Track {
         MediaFormat format;
         final List<Sample> samples = new ArrayList<Sample>();
     }
 
-    private interface Feeder {
+    interface Feeder {
         /** Fill one input buffer and queue it. Returns false after queueing end of stream. */
         boolean feed(MediaCodec codec, int index);
     }
@@ -109,7 +109,7 @@ final class Mp4Maker {
         mux.release();
     }
 
-    private static void write(MediaMuxer mux, int track, Track t) {
+    static void write(MediaMuxer mux, int track, Track t) {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         for (Sample s : t.samples) {
             info.set(0, s.data.length, s.pts, s.flags);
@@ -117,7 +117,7 @@ final class Mp4Maker {
         }
     }
 
-    private static Track encode(String mime, MediaFormat format, Feeder feeder) throws Exception {
+    static Track encode(String mime, MediaFormat format, Feeder feeder) throws Exception {
         MediaCodec codec = MediaCodec.createEncoderByType(mime);
         Track t = new Track();
         try {
@@ -178,7 +178,7 @@ final class Mp4Maker {
     }
 
     /** 16-bit PCM of [startMs, startMs+lengthMs], or null when the file has no audio. */
-    private static Pcm decode(File f, long startMs, long lengthMs) throws Exception {
+    static Pcm decode(File f, long startMs, long lengthMs) throws Exception {
         MediaExtractor ex = new MediaExtractor();
         ex.setDataSource(f.getPath());
         MediaFormat format = null;

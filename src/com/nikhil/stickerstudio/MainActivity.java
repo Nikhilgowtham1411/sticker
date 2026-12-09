@@ -2,9 +2,10 @@ package com.nikhil.stickerstudio;
 
 import android.app.*;
 import android.content.*;
-import android.database.Cursor;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
@@ -44,19 +45,12 @@ public class MainActivity extends Activity {
         void on(int value);
     }
 
-    private static final String TERMUX = "com.termux";
-    private static final String TERMUX_HOME = "/data/data/com.termux/files/home";
-    private static final String SETUP = "termux-setup-storage; sleep 5; pkg update -y && pkg install -y git nodejs ffmpeg"
-            + " && cd ~ && { [ -d sticker ] || git clone https://github.com/Nikhilgowtham1411/sticker; }"
-            + " && cd sticker && git pull && cd sound && npm install && mkdir -p ~/.termux"
-            + " && echo allow-external-apps=true >> ~/.termux/termux.properties && termux-reload-settings && echo SETUP-OK";
-
     private final ExecutorService seeker = Executors.newSingleThreadExecutor();
     private final List<Button> tabs = new ArrayList<Button>();
     private final List<LinearLayout> panels = new ArrayList<LinearLayout>();
     private LinearLayout tabBar, pages;
     private ScrollView scroll;
-    private EditText number;
+    private EditText number, myNumber;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -176,12 +170,10 @@ public class MainActivity extends Activity {
                 if (newAudio != null) audioLabel.setText("Audio start: " + time(v * 100L));
             }
         });
-        label("Evariki pampali? (number)");
-        number = number("10 digit number");
-        number.setTextColor(Color.WHITE);
-        number.setHintTextColor(0xFF8696A0);
-        number.setText(getPreferences(0).getString("number", ""));
-        root.addView(number);
+        label("Mee number (pampedi). Spare number vaadandi");
+        myNumber = savedNumber("mine");
+        label("Evariki pampali?");
+        number = savedNumber("number");
         button(root, "🔊  Sound sticker pampu", new Runnable() {
             public void run() {
                 sendSound();
@@ -189,16 +181,17 @@ public class MainActivity extends Activity {
         });
         button(root, "💾  MP4 save / share (video ga)", new Runnable() {
             public void run() {
-                saveMp4(null);
+                saveMp4();
             }
         });
-        button(root, "⚙  Modati saari: setup command copy", new Runnable() {
+        button(root, "Link remove (vere number kosam)", new Runnable() {
             public void run() {
-                setupHelp();
+                new File(getFilesDir(), "session.db").delete();
+                toast("Link teesesanu");
             }
         });
-        hint("Sound sticker unofficial daari (Termux) lo veltundi. Aa number ban avvochu, so spare number vaadandi. "
-                + "Video 5 sec, photo 10 sec varaku.");
+        hint("Modati saari pairing code vastundi: WhatsApp > Linked devices > Link a device > Link with phone number. "
+                + "Idi unofficial daari, pampe number ban avvochu. Video 5 sec varaku.");
 
         tab("🅰 Text");
         EditText text = new EditText(this);
@@ -351,57 +344,115 @@ public class MainActivity extends Activity {
         return g;
     }
 
-    // ---------- sound sticker through Termux ----------
+    // ---------- sound sticker ----------
 
-    private void setupHelp() {
-        ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("setup", SETUP));
-        new AlertDialog.Builder(this).setTitle("Command copy ayindi")
-                .setMessage("1. F-Droid nunchi Termux install cheyandi\n2. Termux lo paste chesi Enter. SETUP-OK ravali\n"
-                        + "3. Phone Settings > Apps > Termux > Display over other apps: ON")
-                .setPositiveButton("OK", null).show();
+    private EditText savedNumber(String key) {
+        EditText e = number("10 digit number");
+        e.setTextColor(Color.WHITE);
+        e.setHintTextColor(0xFF8696A0);
+        e.setText(getPreferences(0).getString(key, ""));
+        root.addView(e);
+        return e;
+    }
+
+    private static String withCountry(EditText e) {
+        String n = e.getText().toString().replaceAll("\\D", "");
+        return n.length() == 10 ? "91" + n : n;
     }
 
     private void sendSound() {
-        String to = number.getText().toString().replaceAll("\\D", "");
-        if (to.length() == 10) to = "91" + to;
-        if (to.length() < 11) {
-            toast("Receiver number ivvandi");
+        if (source == null) {
+            toast("Mundu video / photo select cheyandi");
             return;
         }
-        if (soundMode.getCheckedRadioButtonId() == 101) {
-            toast("Mute lo sound sticker raadu. Sound select cheyandi");
+        final String mine = withCountry(myNumber), to = withCountry(number);
+        final boolean linked = new File(getFilesDir(), "session.db").exists();
+        if (to.length() < 11 || (!linked && mine.length() < 11)) {
+            toast("Numbers ivvandi");
             return;
         }
-        try {
-            getPackageManager().getPackageInfo(TERMUX, 0);
-        } catch (Exception e) {
-            setupHelp();
+        final Source s = source;
+        final int mode = soundMode.getCheckedRadioButtonId() - 100;
+        if (mode == 1 || (mode == 0 && !s.video)) {
+            toast("Sound select cheyandi (video sound leda kotha audio)");
             return;
         }
-        if (checkSelfPermission("com.termux.permission.RUN_COMMAND") != 0) {
-            requestPermissions(new String[]{"com.termux.permission.RUN_COMMAND"}, 1);
-            toast("Permission Allow chesi malli button nokkandi");
+        if (mode == 2 && newAudio == null) {
+            toast("Audio file select cheyandi");
             return;
         }
-        getPreferences(0).edit().putString("number", number.getText().toString()).apply();
-        saveMp4(to);
+        getPreferences(0).edit().putString("mine", myNumber.getText().toString())
+                .putString("number", number.getText().toString()).apply();
+        final File audio = mode == 0 ? s.file : newAudio;
+        final long audioStart = mode == 0 ? start() : audioBar.getProgress() * 100L;
+        final long from = start();
+        final long length = s.video ? Math.max(500, Math.min(5000, end() - from)) : 10000;
+        final RectF crop = new RectF(cropView.crop);
+        final String dns = dnsServers();
+        work("Sound sticker tayaru avutundi...", new Job() {
+            public String run() throws Exception {
+                File ogg = new File(getCacheDir(), "sound.ogg");
+                File webp = new File(getCacheDir(), "sound.webp");
+                int seconds = SoundSticker.ogg(audio, audioStart, length, ogg);
+                byte[] sticker = Maker.sticker(s, style, crop, from, from + length);
+                DataInputStream in = new DataInputStream(new FileInputStream(ogg));
+                byte[] sound = new byte[(int) ogg.length()];
+                in.readFully(sound);
+                in.close();
+                OutputStream out = new FileOutputStream(webp);
+                out.write(SoundSticker.tag(sticker, sound));
+                out.close();
+                return runEngine(new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libsender.so",
+                        "-dir", getFilesDir().getPath(), "-dns", dns, "-phone", mine, "-to", to,
+                        "-webp", webp.getPath(), "-ogg", ogg.getPath(), "-seconds", String.valueOf(seconds)));
+            }
+        });
     }
 
-    private void runTermux(String to, String path) {
-        Intent i = new Intent("com.termux.RUN_COMMAND");
-        i.setClassName(TERMUX, "com.termux.app.RunCommandService");
-        i.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/node");
-        i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{TERMUX_HOME + "/sticker/sound/send.mjs", to, path});
-        i.putExtra("com.termux.RUN_COMMAND_WORKDIR", TERMUX_HOME + "/sticker/sound");
-        i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false);
-        i.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
-        try {
-            startService(i);
-            Intent open = getPackageManager().getLaunchIntentForPackage(TERMUX);
-            if (open != null) startActivity(open);
-        } catch (Exception e) {
-            toast("Termux start avvaledu: " + e.getMessage());
+    private String dnsServers() {
+        StringBuilder b = new StringBuilder();
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        LinkProperties p = cm.getActiveNetwork() == null ? null : cm.getLinkProperties(cm.getActiveNetwork());
+        if (p != null) {
+            for (java.net.InetAddress a : p.getDnsServers()) b.append(a.getHostAddress()).append(',');
         }
+        return b.toString();
+    }
+
+    private String runEngine(ProcessBuilder builder) throws Exception {
+        java.lang.Process process = builder.redirectErrorStream(true).start();
+        BufferedReader r = new BufferedReader(new InputStreamReader(process.getInputStream(), "UTF-8"));
+        String line, last = "";
+        while ((line = r.readLine()) != null) {
+            android.util.Log.i("StickerEngine", line);
+            last = line;
+            if (line.startsWith("CODE ")) showCode(line.substring(5));
+            else if (line.startsWith("STATUS ")) status(line.substring(7));
+            else if (line.equals("OK")) return "Sound sticker pampanu ✅ Chat lo tap chesi chudandi";
+            else if (line.startsWith("ERR ")) return line.substring(4);
+        }
+        return "Engine aagipoyindi: " + last;
+    }
+
+    private void showCode(final String code) {
+        ui.post(new Runnable() {
+            public void run() {
+                ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                        .setPrimaryClip(ClipData.newPlainText("code", code));
+                new AlertDialog.Builder(MainActivity.this).setTitle("Pairing code: " + code)
+                        .setMessage("Copy ayindi. WhatsApp > Linked devices > Link a device > "
+                                + "Link with phone number lo paste cheyandi. Ee app close cheyakandi.")
+                        .setPositiveButton("OK", null).show();
+            }
+        });
+    }
+
+    private void status(final String text) {
+        ui.post(new Runnable() {
+            public void run() {
+                toast(text);
+            }
+        });
     }
 
     // ---------- actions ----------
@@ -533,7 +584,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void saveMp4(final String sendTo) {
+    private void saveMp4() {
         if (source == null) {
             toast("Mundu video / photo select cheyandi");
             return;
@@ -570,15 +621,8 @@ public class MainActivity extends Activity {
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                 in.close();
                 out.close();
-                Cursor c = getContentResolver().query(uri, new String[]{"_data"}, null, null, null);
-                final String path = c != null && c.moveToFirst() ? c.getString(0) : null;
-                if (c != null) c.close();
                 ui.post(new Runnable() {
                     public void run() {
-                        if (sendTo != null) {
-                            if (path != null) runTermux(sendTo, path);
-                            return;
-                        }
                         Intent send = new Intent(Intent.ACTION_SEND).setType("video/mp4")
                                 .putExtra(Intent.EXTRA_STREAM, uri)
                                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);

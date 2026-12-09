@@ -21,42 +21,50 @@ final class PreviewView extends View {
         this.cropView = cropView;
     }
 
+    private final Paint checks = checks();
+
+    private static Paint checks() {
+        Bitmap b = Bitmap.createBitmap(48, 48, Bitmap.Config.RGB_565);
+        Canvas c = new Canvas(b);
+        c.drawColor(0xFF1B252C);
+        Paint p = new Paint();
+        p.setColor(0xFF222E36);
+        c.drawRect(0, 0, 24, 24, p);
+        c.drawRect(24, 24, 48, 48, p);
+        Paint out = new Paint();
+        out.setShader(new BitmapShader(b, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
+        return out;
+    }
+
     @Override
     protected void onDraw(Canvas c) {
         int size = Math.min(getWidth(), getHeight());
-        float left = (getWidth() - size) / 2f;
-        Paint p = new Paint();
-        int cell = Math.max(1, size / 16);
-        for (int y = 0; y < size; y += cell) {
-            for (int x = 0; x < size; x += cell) {
-                p.setColor(((x / cell + y / cell) & 1) == 0 ? 0xFF2A343B : 0xFF222B31);
-                c.drawRect(left + x, y, left + Math.min(size, x + cell), Math.min(size, y + cell), p);
+        c.save();
+        c.translate((getWidth() - size) / 2f, (getHeight() - size) / 2f);
+        c.drawRect(0, 0, size, size, checks);
+        Bitmap f = cropView.frame;
+        float sec = (SystemClock.uptimeMillis() - born) / 1000f;
+        if (f != null) {
+            if (clip != null && !clip.isEmpty()) {
+                style.draw(c, size, clip.get((int) (sec * 8) % clip.size()), null, sec);
+            } else {
+                RectF r = cropView.crop;
+                Rect from = new Rect(Math.round(r.left * f.getWidth()), Math.round(r.top * f.getHeight()),
+                        Math.round(r.right * f.getWidth()), Math.round(r.bottom * f.getHeight()));
+                if (from.width() > 0 && from.height() > 0) style.draw(c, size, f, from, sec);
             }
         }
-        Bitmap f = cropView.frame;
-        if (f == null) return;
-        float sec = (SystemClock.uptimeMillis() - born) / 1000f;
-        c.save();
-        c.translate(left, 0);
-        if (clip != null && !clip.isEmpty()) {
-            style.draw(c, size, clip.get((int) (sec * 8) % clip.size()), null, sec);
-        } else {
-            RectF r = cropView.crop;
-            Rect from = new Rect(Math.round(r.left * f.getWidth()), Math.round(r.top * f.getHeight()),
-                    Math.round(r.right * f.getWidth()), Math.round(r.bottom * f.getHeight()));
-            if (from.width() > 0 && from.height() > 0) style.draw(c, size, f, from, sec);
-        }
         c.restore();
-        postInvalidateDelayed(50);
+        boolean moving = clip != null || (style.anim != 0 && style.text.length() > 0);
+        postInvalidateDelayed(moving ? 40 : 250);
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        getParent().requestDisallowInterceptTouchEvent(true);
         int size = Math.min(getWidth(), getHeight());
         if (size == 0) return false;
         style.textX = Math.max(0, Math.min(1, (e.getX() - (getWidth() - size) / 2f) / size));
-        style.textY = Math.max(0, Math.min(1, e.getY() / size));
+        style.textY = Math.max(0, Math.min(1, (e.getY() - (getHeight() - size) / 2f) / size));
         invalidate();
         return true;
     }

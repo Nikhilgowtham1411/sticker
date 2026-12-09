@@ -73,6 +73,15 @@ final class Source {
         return retriever.getFrameAtTime(safe * 1000, MediaMetadataRetriever.OPTION_CLOSEST);
     }
 
+    /** Small copy of a frame for the on-screen views, so drawing stays smooth. */
+    Bitmap screenFrame(long ms) {
+        Bitmap b = frame(ms);
+        if (b == null) return null;
+        float k = 720f / Math.max(b.getWidth(), b.getHeight());
+        return k >= 1 ? b : Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)),
+                Math.max(1, Math.round(b.getHeight() * k)), true);
+    }
+
     /** Frame cut to the crop box (0..1 coords) and scaled so its long side is at most maxSide. */
     Bitmap cropped(long ms, RectF crop, int maxSide) {
         Bitmap b = frame(ms);

@@ -2,6 +2,7 @@ package com.nikhil.stickerstudio;
 
 import android.app.*;
 import android.content.*;
+import android.database.Cursor;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -13,6 +14,8 @@ import android.widget.*;
 import java.io.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final int PICK_MEDIA = 1, PICK_AUDIO = 2, PICK_FONT = 3, PICK_MANY = 4, ADD_WHATSAPP = 5;
@@ -41,28 +44,76 @@ public class MainActivity extends Activity {
         void on(int value);
     }
 
+    private static final String TERMUX = "com.termux";
+    private static final String TERMUX_HOME = "/data/data/com.termux/files/home";
+    private static final String SETUP = "termux-setup-storage; sleep 5; pkg update -y && pkg install -y git nodejs ffmpeg"
+            + " && cd ~ && { [ -d sticker ] || git clone https://github.com/Nikhilgowtham1411/sticker; }"
+            + " && cd sticker && git pull && cd sound && npm install && mkdir -p ~/.termux"
+            + " && echo allow-external-apps=true >> ~/.termux/termux.properties && termux-reload-settings && echo SETUP-OK";
+
+    private final ExecutorService seeker = Executors.newSingleThreadExecutor();
+    private final List<Button> tabs = new ArrayList<Button>();
+    private final List<LinearLayout> panels = new ArrayList<LinearLayout>();
+    private LinearLayout tabBar, pages;
+    private ScrollView scroll;
+    private EditText number;
+
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(0xFF111B21);
-        root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14), dp(14), dp(14), dp(40));
-        scroll.addView(root);
-        setContentView(scroll);
+        getWindow().setStatusBarColor(0xFF0B141A);
         packId = getPreferences(0).getString("pack", "");
 
-        title("Sticker Studio");
-        button(root, "📁  Video / Photo select", new Runnable() {
+        LinearLayout screen = new LinearLayout(this);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        screen.setBackgroundColor(0xFF0B141A);
+        setContentView(screen);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), dp(8), dp(12), dp(8));
+        TextView name = new TextView(this);
+        name.setText("Sticker Studio");
+        name.setTextSize(20);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setTextColor(Color.WHITE);
+        header.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        button(header, "＋ Video / Photo", new Runnable() {
             public void run() {
                 pick("*/*", new String[]{"video/*", "image/*"}, PICK_MEDIA, false);
             }
         });
+        screen.addView(header);
 
-        title("1. Crop & Ratio");
+        FrameLayout stage = new FrameLayout(this);
         cropView = new CropView(this);
-        root.addView(cropView, new LinearLayout.LayoutParams(-1, dp(300)));
+        preview = new PreviewView(this, style, cropView);
+        stage.addView(cropView);
+        stage.addView(preview);
+        screen.addView(stage, new LinearLayout.LayoutParams(-1, 0, 11));
+        cropView.changed = new Runnable() {
+            public void run() {
+                preview.clip = null;
+                preview.invalidate();
+            }
+        };
+
+        HorizontalScrollView bar = new HorizontalScrollView(this);
+        bar.setHorizontalScrollBarEnabled(false);
+        tabBar = new LinearLayout(this);
+        tabBar.setPadding(dp(8), dp(6), dp(8), dp(2));
+        bar.addView(tabBar);
+        screen.addView(bar);
+
+        scroll = new ScrollView(this);
+        pages = new LinearLayout(this);
+        pages.setOrientation(LinearLayout.VERTICAL);
+        pages.setPadding(dp(16), dp(4), dp(16), dp(24));
+        scroll.addView(pages);
+        screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 10));
+
+        tab("✂ Crop");
+
         LinearLayout ratios = scrollRow();
         String[] names = {"1:1", "16:9", "9:16", "4:3", "3:4", "Free"};
         final float[] values = {1, 16 / 9f, 9 / 16f, 4 / 3f, 3 / 4f, 0};
@@ -81,7 +132,7 @@ public class MainActivity extends Activity {
         });
         hint("Box ni drag cheyandi. Green dot tho size marchandi.");
 
-        title("Trim");
+        tab("⏱ Trim");
         trimLabel = hint("Video select chesaka trim cheyochu");
         startBar = seek(root, 1, 0, new Pick() {
             public void on(int v) {
@@ -101,36 +152,55 @@ public class MainActivity extends Activity {
             }
         });
 
-        title("Preview");
-        preview = new PreviewView(this, style, cropView);
-        root.addView(preview, new LinearLayout.LayoutParams(-1, dp(300)));
-        cropView.changed = new Runnable() {
+        
+        tab("🔊 Sound");
+        soundMode = new RadioGroup(this);
+        String[] modes = {"Video lo unna sound", "Mute", "Kotha audio upload"};
+        for (int i = 0; i < modes.length; i++) {
+            RadioButton r = new RadioButton(this);
+            r.setId(100 + i);
+            r.setText(modes[i]);
+            r.setTextColor(Color.WHITE);
+            soundMode.addView(r);
+        }
+        soundMode.check(100);
+        root.addView(soundMode);
+        button(root, "🎵  Audio file select", new Runnable() {
             public void run() {
-                preview.clip = null;
-                preview.invalidate();
+                pick("*/*", new String[]{"audio/*", "video/*"}, PICK_AUDIO, false);
             }
-        };
+        });
+        audioLabel = hint("Audio select cheyaledu");
+        audioBar = seek(root, 1, 0, new Pick() {
+            public void on(int v) {
+                if (newAudio != null) audioLabel.setText("Audio start: " + time(v * 100L));
+            }
+        });
+        label("Evariki pampali? (number)");
+        number = number("10 digit number");
+        number.setTextColor(Color.WHITE);
+        number.setHintTextColor(0xFF8696A0);
+        number.setText(getPreferences(0).getString("number", ""));
+        root.addView(number);
+        button(root, "🔊  Sound sticker pampu", new Runnable() {
+            public void run() {
+                sendSound();
+            }
+        });
+        button(root, "💾  MP4 save / share (video ga)", new Runnable() {
+            public void run() {
+                saveMp4(null);
+            }
+        });
+        button(root, "⚙  Modati saari: setup command copy", new Runnable() {
+            public void run() {
+                setupHelp();
+            }
+        });
+        hint("Sound sticker unofficial daari (Termux) lo veltundi. Aa number ban avvochu, so spare number vaadandi. "
+                + "Video 5 sec, photo 10 sec varaku.");
 
-        title("2. Border");
-        label("Thickness");
-        seek(root, 40, 0, new Pick() {
-            public void on(int v) {
-                style.border = v;
-            }
-        });
-        label("Corner (square → circle)");
-        seek(root, 100, 10, new Pick() {
-            public void on(int v) {
-                style.corner = v / 100f;
-            }
-        });
-        colors(new Pick() {
-            public void on(int v) {
-                style.borderColor = v;
-            }
-        });
-
-        title("3. Text");
+        tab("🅰 Text");
         EditText text = new EditText(this);
         text.setHint("Text rayandi (Telugu / English / emoji)");
         text.setTextColor(Color.WHITE);
@@ -184,7 +254,28 @@ public class MainActivity extends Activity {
         });
         hint("Preview meeda drag chesthe text kadulutundi.");
 
-        title("4. WhatsApp sticker (sound lekunda)");
+        
+        tab("▢ Border");
+        label("Thickness");
+        seek(root, 40, 0, new Pick() {
+            public void on(int v) {
+                style.border = v;
+            }
+        });
+        label("Corner (square → circle)");
+        seek(root, 100, 10, new Pick() {
+            public void on(int v) {
+                style.corner = v / 100f;
+            }
+        });
+        colors(new Pick() {
+            public void on(int v) {
+                style.borderColor = v;
+            }
+        });
+
+        
+        tab("📚 Pack");
         button(root, "➕  Sticker create → pack lo add", new Runnable() {
             public void run() {
                 createSticker();
@@ -215,37 +306,102 @@ public class MainActivity extends Activity {
         });
         hint("Pack lo 1-2 stickers unte WhatsApp rule (min 3) kosam avi repeat avutayi.");
 
-        title("5. Sound video (MP4)");
-        soundMode = new RadioGroup(this);
-        String[] modes = {"Video lo unna sound", "Mute", "Kotha audio upload"};
-        for (int i = 0; i < modes.length; i++) {
-            RadioButton r = new RadioButton(this);
-            r.setId(100 + i);
-            r.setText(modes[i]);
-            r.setTextColor(Color.WHITE);
-            soundMode.addView(r);
-        }
-        soundMode.check(100);
-        root.addView(soundMode);
-        button(root, "🎵  Audio file select", new Runnable() {
-            public void run() {
-                pick("*/*", new String[]{"audio/*", "video/*"}, PICK_AUDIO, false);
-            }
-        });
-        audioLabel = hint("Audio select cheyaledu");
-        audioBar = seek(root, 1, 0, new Pick() {
-            public void on(int v) {
-                if (newAudio != null) audioLabel.setText("Audio start: " + time(v * 100L));
-            }
-        });
-        button(root, "💾  MP4 save (gallery)", new Runnable() {
-            public void run() {
-                saveMp4();
-            }
-        });
-        hint("Idi video file, sticker kaadu. Chat lo video ga pampochu. WhatsApp lo Sound sticker option vachaka "
-                + "Create sticker lo ee MP4 vadochu. Video 5 sec, photo 10 sec varaku.");
+        
+        select(0);
         refreshPack();
+    }
+
+    private void tab(String name) {
+        final int index = panels.size();
+        Button b = new Button(this);
+        b.setText(name);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setStateListAnimator(null);
+        b.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                select(index);
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(40));
+        lp.rightMargin = dp(6);
+        tabBar.addView(b, lp);
+        tabs.add(b);
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        pages.addView(root);
+        panels.add(root);
+    }
+
+    private void select(int index) {
+        for (int i = 0; i < panels.size(); i++) {
+            panels.get(i).setVisibility(i == index ? View.VISIBLE : View.GONE);
+            tabs.get(i).setBackground(round(i == index ? 0xFF00A884 : 0xFF202C33));
+        }
+        boolean cropping = index < 2;
+        cropView.setVisibility(cropping ? View.VISIBLE : View.GONE);
+        preview.setVisibility(cropping ? View.GONE : View.VISIBLE);
+        scroll.scrollTo(0, 0);
+    }
+
+    private GradientDrawable round(int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(20));
+        return g;
+    }
+
+    // ---------- sound sticker through Termux ----------
+
+    private void setupHelp() {
+        ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("setup", SETUP));
+        new AlertDialog.Builder(this).setTitle("Command copy ayindi")
+                .setMessage("1. F-Droid nunchi Termux install cheyandi\n2. Termux lo paste chesi Enter. SETUP-OK ravali\n"
+                        + "3. Phone Settings > Apps > Termux > Display over other apps: ON")
+                .setPositiveButton("OK", null).show();
+    }
+
+    private void sendSound() {
+        String to = number.getText().toString().replaceAll("\\D", "");
+        if (to.length() == 10) to = "91" + to;
+        if (to.length() < 11) {
+            toast("Receiver number ivvandi");
+            return;
+        }
+        if (soundMode.getCheckedRadioButtonId() == 101) {
+            toast("Mute lo sound sticker raadu. Sound select cheyandi");
+            return;
+        }
+        try {
+            getPackageManager().getPackageInfo(TERMUX, 0);
+        } catch (Exception e) {
+            setupHelp();
+            return;
+        }
+        if (checkSelfPermission("com.termux.permission.RUN_COMMAND") != 0) {
+            requestPermissions(new String[]{"com.termux.permission.RUN_COMMAND"}, 1);
+            toast("Permission Allow chesi malli button nokkandi");
+            return;
+        }
+        getPreferences(0).edit().putString("number", number.getText().toString()).apply();
+        saveMp4(to);
+    }
+
+    private void runTermux(String to, String path) {
+        Intent i = new Intent("com.termux.RUN_COMMAND");
+        i.setClassName(TERMUX, "com.termux.app.RunCommandService");
+        i.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/node");
+        i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{TERMUX_HOME + "/sticker/sound/send.mjs", to, path});
+        i.putExtra("com.termux.RUN_COMMAND_WORKDIR", TERMUX_HOME + "/sticker/sound");
+        i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false);
+        i.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
+        try {
+            startService(i);
+            Intent open = getPackageManager().getLaunchIntentForPackage(TERMUX);
+            if (open != null) startActivity(open);
+        } catch (Exception e) {
+            toast("Termux start avvaledu: " + e.getMessage());
+        }
     }
 
     // ---------- actions ----------
@@ -291,17 +447,17 @@ public class MainActivity extends Activity {
         final long at = tenths * 100L;
         final Source s = source;
         final int id = ++frameRequest;
-        new Thread() {
+        seeker.execute(new Runnable() {
             public void run() {
                 if (id != frameRequest) return;
-                final Bitmap b = s.frame(at);
+                final Bitmap b = s.screenFrame(at);
                 ui.post(new Runnable() {
                     public void run() {
                         if (id == frameRequest && b != null) cropView.setFrame(b);
                     }
                 });
             }
-        }.start();
+        });
     }
 
     private void playClip() {
@@ -322,6 +478,8 @@ public class MainActivity extends Activity {
                 ui.post(new Runnable() {
                     public void run() {
                         preview.clip = frames;
+                        cropView.setVisibility(View.GONE);
+                        preview.setVisibility(View.VISIBLE);
                     }
                 });
                 return null;
@@ -375,7 +533,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void saveMp4() {
+    private void saveMp4(final String sendTo) {
         if (source == null) {
             toast("Mundu video / photo select cheyandi");
             return;
@@ -412,8 +570,15 @@ public class MainActivity extends Activity {
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                 in.close();
                 out.close();
+                Cursor c = getContentResolver().query(uri, new String[]{"_data"}, null, null, null);
+                final String path = c != null && c.moveToFirst() ? c.getString(0) : null;
+                if (c != null) c.close();
                 ui.post(new Runnable() {
                     public void run() {
+                        if (sendTo != null) {
+                            if (path != null) runTermux(sendTo, path);
+                            return;
+                        }
                         Intent send = new Intent(Intent.ACTION_SEND).setType("video/mp4")
                                 .putExtra(Intent.EXTRA_STREAM, uri)
                                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -558,7 +723,7 @@ public class MainActivity extends Activity {
             work("Load avutundi...", new Job() {
                 public String run() throws Exception {
                     final Source s = Source.open(MainActivity.this, uri, "media_" + System.currentTimeMillis());
-                    final Bitmap first = s.frame(0);
+                    final Bitmap first = s.screenFrame(0);
                     ui.post(new Runnable() {
                         public void run() {
                             if (source != null) source.file.delete();
@@ -688,12 +853,19 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(s);
         b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setStateListAnimator(null);
+        b.setPadding(dp(14), 0, dp(14), 0);
+        b.setBackground(round(parent.getOrientation() == LinearLayout.VERTICAL ? 0xFF00A884 : 0xFF202C33));
         b.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 action.run();
             }
         });
-        parent.addView(b, new LinearLayout.LayoutParams(parent.getOrientation() == LinearLayout.VERTICAL ? -1 : -2, -2));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                parent.getOrientation() == LinearLayout.VERTICAL ? -1 : -2, dp(44));
+        lp.setMargins(0, dp(4), dp(6), dp(4));
+        parent.addView(b, lp);
     }
 
     private LinearLayout scrollRow() {

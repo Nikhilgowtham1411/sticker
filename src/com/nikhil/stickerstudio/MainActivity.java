@@ -4,6 +4,7 @@ import android.app.*;
 import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
@@ -34,6 +35,20 @@ public class MainActivity extends Activity {
     private String packId = "";
     private volatile int frameRequest;
     private boolean busy;
+    private MediaPlayer previewPlayer;
+    private boolean previewAudioActive;
+    private long previewAudioStart, previewAudioEnd;
+    private final Runnable previewAudioGuard = new Runnable() {
+        public void run() {
+            if (previewPlayer == null || !previewAudioActive) return;
+            try {
+                if (previewPlayer.isPlaying() && previewPlayer.getCurrentPosition() >= previewAudioEnd) {
+                    previewPlayer.seekTo((int) previewAudioStart);
+                }
+                ui.postDelayed(this, 80);
+            } catch (IllegalStateException ignored) { }
+        }
+    };
 
     private interface Job {
         String run() throws Exception;
@@ -69,7 +84,7 @@ public class MainActivity extends Activity {
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setTextColor(Color.WHITE);
         header.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        button(header, "＋ Video / Photo", new Runnable() {
+        button(header, "＋ Add video", new Runnable() {
             public void run() {
                 pick("*/*", new String[]{"video/*", "image/*"}, PICK_MEDIA, false);
             }
@@ -121,7 +136,7 @@ public class MainActivity extends Activity {
                 customRatio();
             }
         });
-        hint("Box ni drag cheyandi. Green dot tho size marchandi.");
+        hint("Crop box ni drag cheyyandi. Video upload ayyaka Trim tab lo preview + sound play avutayi.");
 
         tab("⏱ Trim");
         trimLabel = hint("Video select chesaka trim cheyochu");
@@ -137,7 +152,7 @@ public class MainActivity extends Activity {
                 trimChanged(v);
             }
         });
-        button(root, "▶  Trim chesina part play", new Runnable() {
+        button(root, "▶  Play video + original audio", new Runnable() {
             public void run() {
                 playClip();
             }
@@ -146,7 +161,7 @@ public class MainActivity extends Activity {
         
         tab("🔊 Sound");
         soundMode = new RadioGroup(this);
-        String[] modes = {"Video lo unna sound", "Mute", "Kotha audio upload"};
+        String[] modes = {"Original video audio (default)", "Mute video", "Replace with audio file"};
         for (int i = 0; i < modes.length; i++) {
             RadioButton r = new RadioButton(this);
             r.setId(100 + i);
@@ -156,7 +171,7 @@ public class MainActivity extends Activity {
         }
         soundMode.check(100);
         root.addView(soundMode);
-        button(root, "🎵  Audio file select", new Runnable() {
+        button(root, "＋  Choose replacement audio", new Runnable() {
             public void run() {
                 pick("*/*", new String[]{"audio/*", "video/*"}, PICK_AUDIO, false);
             }
@@ -167,7 +182,7 @@ public class MainActivity extends Activity {
                 if (newAudio != null) audioLabel.setText("Audio start: " + time(v * 100L));
             }
         });
-        button(root, "🔊  Sound sticker → WhatsApp pack", new Runnable() {
+        button(root, "Create sound sticker → WhatsApp pack", new Runnable() {
             public void run() {
                 createSoundSticker();
             }
@@ -313,7 +328,7 @@ public class MainActivity extends Activity {
             panels.get(i).setVisibility(i == index ? View.VISIBLE : View.GONE);
             tabs.get(i).setBackground(round(i == index ? 0xFF00A884 : 0xFF202C33));
         }
-        boolean cropping = index < 2;
+        boolean cropping = index == 0;
         cropView.setVisibility(cropping ? View.VISIBLE : View.GONE);
         preview.setVisibility(cropping ? View.GONE : View.VISIBLE);
         scroll.scrollTo(0, 0);
@@ -410,6 +425,7 @@ public class MainActivity extends Activity {
         trimLabel.setText("Start " + time(start()) + "  →  End " + time(end()) + "   (" + time(end() - start()) + ")"
                 + (end() - start() > 10000 ? "\nSticker lo modati 10 sec matrame" : ""));
         preview.clip = null;
+        stopPreviewAudio();
         final long at = tenths * 100L;
         final Source s = source;
         final int id = ++frameRequest;
@@ -446,11 +462,79 @@ public class MainActivity extends Activity {
                         preview.clip = frames;
                         cropView.setVisibility(View.GONE);
                         preview.setVisibility(View.VISIBLE);
+                        startPreviewAudio(s, from, to);
                     }
                 });
                 return null;
             }
         });
+    }
+
+    private void startPreviewAudio(final Source s, final long from, final long to) {
+        stopPreviewAudio();
+        if (!s.video || s.file == null) return;
+        previewAudioActive = true;
+        previewAudioStart = from;
+        previewAudioEnd = to;
+        try {
+            previewPlayer = new MediaPlayer();
+            previewPlayer.setDataSource(s.file.getAbsolutePath());
+            previewPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                public void onPrepared(MediaPlayer player) {
+                    if (!previewAudioActive || source != s) {
+                        stopPreviewAudio();
+                        return;
+                    }
+                    player.seekTo((int) from);
+                    player.start();
+                    ui.removeCallbacks(previewAudioGuard);
+                    ui.post(previewAudioGuard);
+                }
+            });
+            previewPlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                public void onCompletion(MediaPlayer player) {
+                    if (!previewAudioActive || source != s) return;
+                    try {
+                        player.seekTo((int) from);
+                        player.start();
+                    } catch (IllegalStateException ignored) { }
+                }
+            });
+            previewPlayer.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                public boolean onError(MediaPlayer player, int what, int extra) {
+                    stopPreviewAudio();
+                    toast("Ee video audio preview play avvaledu. Video file check cheyyandi.");
+                    return true;
+                }
+            });
+            previewPlayer.prepareAsync();
+        } catch (Exception e) {
+            stopPreviewAudio();
+            toast("Audio preview start avvaledu: " + e.getMessage());
+        }
+    }
+
+    private void stopPreviewAudio() {
+        previewAudioActive = false;
+        ui.removeCallbacks(previewAudioGuard);
+        if (previewPlayer != null) {
+            try { previewPlayer.stop(); } catch (Exception ignored) { }
+            try { previewPlayer.release(); } catch (Exception ignored) { }
+            previewPlayer = null;
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        stopPreviewAudio();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopPreviewAudio();
+        seeker.shutdownNow();
+        super.onDestroy();
     }
 
     private void createSticker() {
@@ -645,8 +729,15 @@ public class MainActivity extends Activity {
                             endBar.setMax(max);
                             startBar.setProgress(0);
                             endBar.setProgress(Math.min(max, 50));
-                            if (s.video) trimChanged(0);
-                            else trimLabel.setText("Photo ki trim avasaram ledu");
+                            if (s.video) {
+                                soundMode.check(100);
+                                select(1);
+                                trimChanged(0);
+                                playClip();
+                            } else {
+                                trimLabel.setText("Photo ki trim avasaram ledu");
+                                select(0);
+                            }
                         }
                     });
                     return null;

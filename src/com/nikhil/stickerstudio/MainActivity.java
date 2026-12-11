@@ -421,7 +421,26 @@ public class MainActivity extends Activity {
                 File audioOut = new File(Packs.dir(MainActivity.this, p), audioName);
                 FileOutputStream out = new FileOutputStream(audioOut);
                 try { out.write(sound); } finally { out.close(); }
-                return "Sound sticker pack lo add ayindi (" + seconds + " sec audio). Ippudu WhatsApp ki add cheyyandi.";
+                if (sound.length < 4 || sound[0] != 'O' || sound[1] != 'g'
+                        || sound[2] != 'g' || sound[3] != 'S') {
+                    audioOut.delete();
+                    throw new IOException("Generated audio is not a valid Ogg/Opus container");
+                }
+                if (sound.length > 1024 * 1024 || seconds > 10) {
+                    audioOut.delete();
+                    throw new IOException("WhatsApp sound limit: maximum 1 MB and 10 seconds");
+                }
+                // WhatsApp caches packs by image_data_version; bump again after attaching sound.
+                List<Packs.Pack> updated = Packs.load(MainActivity.this);
+                Packs.Pack updatedPack = Packs.find(updated, p.id);
+                if (updatedPack != null) {
+                    updatedPack.version++;
+                    Packs.save(MainActivity.this, updated);
+                }
+                android.util.Log.i("StickerStudio", "Sound attached: " + audioName
+                        + ", bytes=" + sound.length + ", seconds=" + seconds);
+                return "Sound sticker ready (" + seconds + " sec, " + sound.length
+                        + " bytes). Add it to WhatsApp, then test by tapping the speaker icon in a chat.";
             }
         });
     }

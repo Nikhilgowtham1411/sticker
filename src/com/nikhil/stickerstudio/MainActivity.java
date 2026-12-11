@@ -350,7 +350,7 @@ public class MainActivity extends Activity {
         final File audio = mode == 0 ? s.file : newAudio;
         final long audioStart = mode == 0 ? start() : audioBar.getProgress() * 100L;
         final long from = start();
-        final long length = s.video ? Math.max(500, Math.min(5000, end() - from)) : 5000;
+        final long length = s.video ? Math.max(500, Math.min(5000, end() - from)) : 10000;
         final RectF crop = new RectF(cropView.crop);
         work("WhatsApp sound sticker video ready avutundi...", new Job() {
             public String run() throws Exception {

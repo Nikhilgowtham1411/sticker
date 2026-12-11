@@ -4,8 +4,6 @@ import android.app.*;
 import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
-import android.net.ConnectivityManager;
-import android.net.LinkProperties;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
@@ -50,7 +48,6 @@ public class MainActivity extends Activity {
     private final List<LinearLayout> panels = new ArrayList<LinearLayout>();
     private LinearLayout tabBar, pages;
     private ScrollView scroll;
-    private EditText number, myNumber;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -170,28 +167,13 @@ public class MainActivity extends Activity {
                 if (newAudio != null) audioLabel.setText("Audio start: " + time(v * 100L));
             }
         });
-        label("Mee number (pampedi). Spare number vaadandi");
-        myNumber = savedNumber("mine");
-        label("Evariki pampali?");
-        number = savedNumber("number");
-        button(root, "🔊  Sound sticker pampu", new Runnable() {
+        button(root, "🔊  Sound sticker → WhatsApp pack", new Runnable() {
             public void run() {
-                sendSound();
+                createSoundSticker();
             }
         });
-        button(root, "💾  MP4 save / share (video ga)", new Runnable() {
-            public void run() {
-                saveMp4();
-            }
-        });
-        button(root, "Link remove (vere number kosam)", new Runnable() {
-            public void run() {
-                new File(getFilesDir(), "session.db").delete();
-                toast("Link teesesanu");
-            }
-        });
-        hint("Modati saari pairing code vastundi: WhatsApp > Linked devices > Link a device > Link with phone number. "
-                + "Idi unofficial daari, pampe number ban avvochu. Video 5 sec varaku.");
+        hint("Audio + animated WebP oka pack lo save avutayi. Add to WhatsApp button tho pack install try cheyyandi. "
+                + "Sound-pack integration experimental; WhatsApp official third-party audio schema publish cheyyaledu.");
 
         tab("🅰 Text");
         EditText text = new EditText(this);
@@ -346,29 +328,9 @@ public class MainActivity extends Activity {
 
     // ---------- sound sticker ----------
 
-    private EditText savedNumber(String key) {
-        EditText e = number("10 digit number");
-        e.setTextColor(Color.WHITE);
-        e.setHintTextColor(0xFF8696A0);
-        e.setText(getPreferences(0).getString(key, ""));
-        root.addView(e);
-        return e;
-    }
-
-    private static String withCountry(EditText e) {
-        String n = e.getText().toString().replaceAll("\\D", "");
-        return n.length() == 10 ? "91" + n : n;
-    }
-
-    private void sendSound() {
+    private void createSoundSticker() {
         if (source == null) {
             toast("Mundu video / photo select cheyandi");
-            return;
-        }
-        final String mine = withCountry(myNumber), to = withCountry(number);
-        final boolean linked = new File(getFilesDir(), "session.db").exists();
-        if (to.length() < 11 || (!linked && mine.length() < 11)) {
-            toast("Numbers ivvandi");
             return;
         }
         final Source s = source;
@@ -381,76 +343,29 @@ public class MainActivity extends Activity {
             toast("Audio file select cheyandi");
             return;
         }
-        getPreferences(0).edit().putString("mine", myNumber.getText().toString())
-                .putString("number", number.getText().toString()).apply();
         final File audio = mode == 0 ? s.file : newAudio;
         final long audioStart = mode == 0 ? start() : audioBar.getProgress() * 100L;
         final long from = start();
         final long length = s.video ? Math.max(500, Math.min(5000, end() - from)) : 10000;
         final RectF crop = new RectF(cropView.crop);
-        final String dns = dnsServers();
-        work("Sound sticker tayaru avutundi...", new Job() {
+        work("Sound sticker pack tayaru avutundi...", new Job() {
             public String run() throws Exception {
-                File ogg = new File(getCacheDir(), "sound.ogg");
-                File webp = new File(getCacheDir(), "sound.webp");
+                File ogg = new File(getCacheDir(), "sound_" + System.currentTimeMillis() + ".ogg");
                 int seconds = SoundSticker.ogg(audio, audioStart, length, ogg);
-                byte[] sticker = Maker.sticker(s, style, crop, from, from + length);
-                DataInputStream in = new DataInputStream(new FileInputStream(ogg));
                 byte[] sound = new byte[(int) ogg.length()];
-                in.readFully(sound);
-                in.close();
-                OutputStream out = new FileOutputStream(webp);
-                out.write(SoundSticker.tag(sticker, sound));
-                out.close();
-                return runEngine(new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libsender.so",
-                        "-dir", getFilesDir().getPath(), "-dns", dns, "-phone", mine, "-to", to,
-                        "-webp", webp.getPath(), "-ogg", ogg.getPath(), "-seconds", String.valueOf(seconds)));
-            }
-        });
-    }
-
-    private String dnsServers() {
-        StringBuilder b = new StringBuilder();
-        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-        LinkProperties p = cm.getActiveNetwork() == null ? null : cm.getLinkProperties(cm.getActiveNetwork());
-        if (p != null) {
-            for (java.net.InetAddress a : p.getDnsServers()) b.append(a.getHostAddress()).append(',');
-        }
-        return b.toString();
-    }
-
-    private String runEngine(ProcessBuilder builder) throws Exception {
-        java.lang.Process process = builder.redirectErrorStream(true).start();
-        BufferedReader r = new BufferedReader(new InputStreamReader(process.getInputStream(), "UTF-8"));
-        String line, last = "";
-        while ((line = r.readLine()) != null) {
-            android.util.Log.i("StickerEngine", line);
-            last = line;
-            if (line.startsWith("CODE ")) showCode(line.substring(5));
-            else if (line.startsWith("STATUS ")) status(line.substring(7));
-            else if (line.equals("OK")) return "Sound sticker pampanu ✅ Chat lo tap chesi chudandi";
-            else if (line.startsWith("ERR ")) return line.substring(4);
-        }
-        return "Engine aagipoyindi: " + last;
-    }
-
-    private void showCode(final String code) {
-        ui.post(new Runnable() {
-            public void run() {
-                ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
-                        .setPrimaryClip(ClipData.newPlainText("code", code));
-                new AlertDialog.Builder(MainActivity.this).setTitle("Pairing code: " + code)
-                        .setMessage("Copy ayindi. WhatsApp > Linked devices > Link a device > "
-                                + "Link with phone number lo paste cheyandi. Ee app close cheyakandi.")
-                        .setPositiveButton("OK", null).show();
-            }
-        });
-    }
-
-    private void status(final String text) {
-        ui.post(new Runnable() {
-            public void run() {
-                toast(text);
+                DataInputStream in = new DataInputStream(new FileInputStream(ogg));
+                try { in.readFully(sound); } finally { in.close(); }
+                byte[] webp = Maker.sticker(s, style, crop, from, from + length);
+                byte[] tagged = SoundSticker.tag(webp, sound);
+                packId = Packs.add(MainActivity.this, packId, tagged);
+                Packs.Pack p = Packs.find(Packs.load(MainActivity.this), packId);
+                if (p == null || p.files.isEmpty()) throw new IOException("Sticker pack save avvaledu");
+                String stickerName = p.files.get(p.files.size() - 1);
+                String audioName = stickerName.substring(0, stickerName.lastIndexOf('.')) + ".ogg";
+                File audioOut = new File(Packs.dir(MainActivity.this, p), audioName);
+                FileOutputStream out = new FileOutputStream(audioOut);
+                try { out.write(sound); } finally { out.close(); }
+                return "Sound sticker pack lo add ayindi (" + seconds + " sec audio). Ippudu WhatsApp ki add cheyyandi.";
             }
         });
     }
@@ -580,56 +495,6 @@ public class MainActivity extends Activity {
                     }
                 }
                 return ok + "/" + uris.size() + " stickers add ayyayi" + error;
-            }
-        });
-    }
-
-    private void saveMp4() {
-        if (source == null) {
-            toast("Mundu video / photo select cheyandi");
-            return;
-        }
-        final Source s = source;
-        final int mode = soundMode.getCheckedRadioButtonId() - 100;
-        if (mode == 2 && newAudio == null) {
-            toast("Audio file select cheyandi");
-            return;
-        }
-        if (mode == 0 && !s.video) {
-            toast("Photo ki sound ledu. Mute leda Kotha audio select cheyandi");
-            return;
-        }
-        final File audio = mode == 0 ? s.file : mode == 2 ? newAudio : null;
-        final long audioStart = mode == 0 ? start() : audioBar.getProgress() * 100L;
-        final long from = start();
-        final long length = s.video ? Math.max(500, Math.min(5000, end() - from)) : audio != null ? 10000 : 3000;
-        final RectF crop = new RectF(cropView.crop);
-        work("MP4 ready avutundi...", new Job() {
-            public String run() throws Exception {
-                File tmp = new File(getCacheDir(), "out.mp4");
-                Mp4Maker.make(s, style, crop, from, length, audio, audioStart, Color.BLACK, tmp);
-                ContentValues v = new ContentValues();
-                v.put(MediaStore.MediaColumns.DISPLAY_NAME, "sticker_" + System.currentTimeMillis() + ".mp4");
-                v.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
-                v.put("relative_path", "Movies/StickerStudio");
-                final Uri uri = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
-                if (uri == null) throw new IOException("Gallery lo save avvaledu");
-                InputStream in = new FileInputStream(tmp);
-                OutputStream out = getContentResolver().openOutputStream(uri);
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                in.close();
-                out.close();
-                ui.post(new Runnable() {
-                    public void run() {
-                        Intent send = new Intent(Intent.ACTION_SEND).setType("video/mp4")
-                                .putExtra(Intent.EXTRA_STREAM, uri)
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        startActivity(Intent.createChooser(send, "MP4 pampandi"));
-                    }
-                });
-                return "Movies/StickerStudio lo save ayindi";
             }
         });
     }

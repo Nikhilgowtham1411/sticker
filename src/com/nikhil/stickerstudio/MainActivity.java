@@ -170,28 +170,17 @@ public class MainActivity extends Activity {
                 if (newAudio != null) audioLabel.setText("Audio start: " + time(v * 100L));
             }
         });
-        label("Mee number (pampedi). Spare number vaadandi");
-        myNumber = savedNumber("mine");
-        label("Evariki pampali?");
-        number = savedNumber("number");
-        button(root, "🔊  Sound sticker pampu", new Runnable() {
+        button(root, "✨  Create sound sticker for WhatsApp", new Runnable() {
             public void run() {
                 sendSound();
             }
         });
+        hint("No phone number, no QR pairing. Sticker Studio video + audio ready chestundi; WhatsApp lo final sound sticker create/send cheyyali.");
         button(root, "💾  MP4 save / share (video ga)", new Runnable() {
             public void run() {
                 saveMp4();
             }
         });
-        button(root, "Link remove (vere number kosam)", new Runnable() {
-            public void run() {
-                new File(getFilesDir(), "session.db").delete();
-                toast("Link teesesanu");
-            }
-        });
-        hint("Modati saari pairing code vastundi: WhatsApp > Linked devices > Link a device > Link with phone number. "
-                + "Idi unofficial daari, pampe number ban avvochu. Video 5 sec varaku.");
 
         tab("🅰 Text");
         EditText text = new EditText(this);
@@ -346,29 +335,9 @@ public class MainActivity extends Activity {
 
     // ---------- sound sticker ----------
 
-    private EditText savedNumber(String key) {
-        EditText e = number("10 digit number");
-        e.setTextColor(Color.WHITE);
-        e.setHintTextColor(0xFF8696A0);
-        e.setText(getPreferences(0).getString(key, ""));
-        root.addView(e);
-        return e;
-    }
-
-    private static String withCountry(EditText e) {
-        String n = e.getText().toString().replaceAll("\\D", "");
-        return n.length() == 10 ? "91" + n : n;
-    }
-
     private void sendSound() {
         if (source == null) {
             toast("Mundu video / photo select cheyandi");
-            return;
-        }
-        final String mine = withCountry(myNumber), to = withCountry(number);
-        final boolean linked = new File(getFilesDir(), "session.db").exists();
-        if (to.length() < 11 || (!linked && mine.length() < 11)) {
-            toast("Numbers ivvandi");
             return;
         }
         final Source s = source;
@@ -381,68 +350,60 @@ public class MainActivity extends Activity {
             toast("Audio file select cheyandi");
             return;
         }
-        getPreferences(0).edit().putString("mine", myNumber.getText().toString())
-                .putString("number", number.getText().toString()).apply();
         final File audio = mode == 0 ? s.file : newAudio;
         final long audioStart = mode == 0 ? start() : audioBar.getProgress() * 100L;
         final long from = start();
-        final long length = s.video ? Math.max(500, Math.min(5000, end() - from)) : 10000;
+        final long length = s.video ? Math.max(500, Math.min(5000, end() - from)) : 5000;
         final RectF crop = new RectF(cropView.crop);
-        final String dns = dnsServers();
-        work("Sound sticker tayaru avutundi...", new Job() {
+        work("WhatsApp sound sticker video ready avutundi...", new Job() {
             public String run() throws Exception {
-                File ogg = new File(getCacheDir(), "sound.ogg");
-                File webp = new File(getCacheDir(), "sound.webp");
-                int seconds = SoundSticker.ogg(audio, audioStart, length, ogg);
-                byte[] sticker = Maker.sticker(s, style, crop, from, from + length);
-                DataInputStream in = new DataInputStream(new FileInputStream(ogg));
-                byte[] sound = new byte[(int) ogg.length()];
-                in.readFully(sound);
-                in.close();
-                OutputStream out = new FileOutputStream(webp);
-                out.write(SoundSticker.tag(sticker, sound));
-                out.close();
-                return runEngine(new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libsender.so",
-                        "-dir", getFilesDir().getPath(), "-dns", dns, "-phone", mine, "-to", to,
-                        "-webp", webp.getPath(), "-ogg", ogg.getPath(), "-seconds", String.valueOf(seconds)));
-            }
-        });
-    }
+                File mp4 = new File(getCacheDir(), "sound_sticker.mp4");
+                Mp4Maker.make(s, style, crop, from, length, audio, audioStart, Color.BLACK, mp4);
 
-    private String dnsServers() {
-        StringBuilder b = new StringBuilder();
-        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-        LinkProperties p = cm.getActiveNetwork() == null ? null : cm.getLinkProperties(cm.getActiveNetwork());
-        if (p != null) {
-            for (java.net.InetAddress a : p.getDnsServers()) b.append(a.getHostAddress()).append(',');
-        }
-        return b.toString();
-    }
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME,
+                        "SoundSticker_" + System.currentTimeMillis() + ".mp4");
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+                values.put("relative_path", "Movies/StickerStudio");
+                final Uri saved = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
+                if (saved == null) throw new IOException("Gallery lo save avvaledu");
 
-    private String runEngine(ProcessBuilder builder) throws Exception {
-        java.lang.Process process = builder.redirectErrorStream(true).start();
-        BufferedReader r = new BufferedReader(new InputStreamReader(process.getInputStream(), "UTF-8"));
-        String line, last = "";
-        while ((line = r.readLine()) != null) {
-            android.util.Log.i("StickerEngine", line);
-            last = line;
-            if (line.startsWith("CODE ")) showCode(line.substring(5));
-            else if (line.startsWith("STATUS ")) status(line.substring(7));
-            else if (line.equals("OK")) return "Sound sticker pampanu ✅ Chat lo tap chesi chudandi";
-            else if (line.startsWith("ERR ")) return line.substring(4);
-        }
-        return "Engine aagipoyindi: " + last;
-    }
+                InputStream in = new FileInputStream(mp4);
+                OutputStream out = getContentResolver().openOutputStream(saved);
+                if (out == null) {
+                    in.close();
+                    throw new IOException("Gallery file open avvaledu");
+                }
+                try {
+                    byte[] buffer = new byte[65536];
+                    int n;
+                    while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                } finally {
+                    in.close();
+                    out.close();
+                }
 
-    private void showCode(final String code) {
-        ui.post(new Runnable() {
-            public void run() {
-                ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
-                        .setPrimaryClip(ClipData.newPlainText("code", code));
-                new AlertDialog.Builder(MainActivity.this).setTitle("Pairing code: " + code)
-                        .setMessage("Copy ayindi. WhatsApp > Linked devices > Link a device > "
-                                + "Link with phone number lo paste cheyandi. Ee app close cheyakandi.")
-                        .setPositiveButton("OK", null).show();
+                ui.post(new Runnable() {
+                    public void run() {
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("Sound sticker ready ✅")
+                                .setMessage("Video + audio Gallery > Movies > StickerStudio lo save ayyayi.\n\n"
+                                        + "WhatsApp lo chat open cheyyi → Sticker icon → Create sticker → "
+                                        + "ippude save chesina video select cheyyi → Sound icon → Original sound "
+                                        + "select chesi send cheyyi.\n\nWhatsApp third-party apps ki sound sticker "
+                                        + "direct-import API ivvaledu, kabatti final create/send step WhatsApp lone cheyyali.")
+                                .setNegativeButton("Later", null)
+                                .setPositiveButton("Open WhatsApp", new DialogInterface.OnClickListener() {
+                                    public void onClick(DialogInterface dialog, int which) {
+                                        Intent launch = getPackageManager().getLaunchIntentForPackage("com.whatsapp");
+                                        if (launch == null) launch = getPackageManager().getLaunchIntentForPackage("com.whatsapp.w4b");
+                                        if (launch != null) startActivity(launch);
+                                        else toast("WhatsApp install avvaledu");
+                                    }
+                                }).show();
+                    }
+                });
+                return "Sound sticker video save ayindi. WhatsApp lo Create sticker use cheyyandi.";
             }
         });
     }

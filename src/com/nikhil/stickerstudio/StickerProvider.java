@@ -38,9 +38,14 @@ public class StickerProvider extends ContentProvider {
             return c;
         }
         if (s.get(0).equals("stickers") && s.size() > 1) {
-            MatrixCursor c = new MatrixCursor(new String[]{"sticker_file_name", "sticker_emoji"});
+            MatrixCursor c = new MatrixCursor(new String[]{"sticker_file_name", "sticker_emoji", "sticker_audio_file_name"});
             Packs.Pack p = Packs.find(packs, s.get(1));
-            if (p != null) for (String f : p.published()) c.addRow(new Object[]{f, "😂"});
+            if (p != null) for (String f : p.published()) {
+                String base = f.startsWith("copy") ? f.substring(f.indexOf('_') + 1) : f;
+                String audio = base.substring(0, base.lastIndexOf('.')) + ".ogg";
+                File audioFile = new File(Packs.dir(getContext(), p), audio);
+                c.addRow(new Object[]{f, "🔊", audioFile.isFile() ? audio : ""});
+            }
             return c;
         }
         return null;
@@ -52,7 +57,8 @@ public class StickerProvider extends ContentProvider {
         if (s.size() == 3 && s.get(0).equals("stickers_asset")) {
             Packs.Pack p = Packs.find(Packs.load(getContext()), s.get(1));
             String name = s.get(2);
-            if (p != null && (name.equals("tray.png") || p.published().contains(name))) {
+            if (p != null && (name.equals("tray.png") || p.published().contains(name)
+                    || (name.endsWith(".ogg") && new File(Packs.dir(getContext(), p), name).isFile()))) {
                 if (name.startsWith("copy")) name = name.substring(name.indexOf('_') + 1);
                 File f = new File(Packs.dir(getContext(), p), name);
                 return new AssetFileDescriptor(ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY),
@@ -69,6 +75,7 @@ public class StickerProvider extends ContentProvider {
         if (first.equals("metadata"))
             return (s.size() > 1 ? "vnd.android.cursor.item" : "vnd.android.cursor.dir") + "/vnd." + AUTHORITY + ".metadata";
         if (first.equals("stickers")) return "vnd.android.cursor.dir/vnd." + AUTHORITY + ".stickers";
+        if (uri.toString().endsWith(".ogg")) return "audio/ogg; codecs=opus";
         return uri.toString().endsWith(".png") ? "image/png" : "image/webp";
     }
 

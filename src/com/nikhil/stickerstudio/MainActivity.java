@@ -218,7 +218,12 @@ public class MainActivity extends Activity {
                 if (newAudio != null) audioLabel.setText("Audio start: " + time(v * 100L));
             }
         });
-        button(root, "Export video for WhatsApp sound sticker", new Runnable() {\n            public void run() {\n                exportSoundVideo();\n            }\n        });\n        button(root, "Create sound sticker → WhatsApp pack (unsupported)", new Runnable() {
+        button(root, "Export video for WhatsApp sound sticker", new Runnable() {
+            public void run() {
+                exportSoundVideo();
+            }
+        });
+        button(root, "Create sound sticker → WhatsApp pack (unsupported)", new Runnable() {
             public void run() {
                 createSoundSticker();
             }

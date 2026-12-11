@@ -4,8 +4,6 @@ import android.app.*;
 import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
-import android.net.ConnectivityManager;
-import android.net.LinkProperties;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
@@ -50,7 +48,6 @@ public class MainActivity extends Activity {
     private final List<LinearLayout> panels = new ArrayList<LinearLayout>();
     private LinearLayout tabBar, pages;
     private ScrollView scroll;
-    private EditText number, myNumber;
 
     @Override
     protected void onCreate(Bundle saved) {

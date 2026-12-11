@@ -902,7 +902,9 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextColor(Color.WHITE);
-        t.setTextSize(14);\n        t.setTypeface(Typeface.DEFAULT_BOLD);\n        t.setPadding(0, dp(10), 0, dp(4));
+        t.setTextSize(14);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(0, dp(10), 0, dp(4));
         root.addView(t);
         return t;
     }
@@ -910,7 +912,8 @@ public class MainActivity extends Activity {
     private TextView hint(String s) {
         TextView t = label(s);
         t.setTextColor(0xFF8696A0);
-        t.setTextSize(12);\n        t.setTypeface(Typeface.DEFAULT);
+        t.setTextSize(12);
+        t.setTypeface(Typeface.DEFAULT);
         return t;
     }
 

@@ -170,6 +170,18 @@ public class MainActivity extends Activity {
             soundMode.addView(r);
         }
         soundMode.check(100);
+        soundMode.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            public void onCheckedChanged(RadioGroup group, int checkedId) {
+                if (checkedId == 101) {
+                    stopPreviewAudio();
+                } else if (checkedId == 100 && source != null && source.video) {
+                    startPreviewAudio(source, start(), end());
+                } else if (checkedId == 102 && newAudio != null) {
+                    startReplacementAudio(newAudio, audioBar.getProgress() * 100L,
+                            Math.max(500, Math.min(10000, end() - start())));
+                }
+            }
+        });
         root.addView(soundMode);
         button(root, "＋  Choose replacement audio", new Runnable() {
             public void run() {
@@ -514,6 +526,37 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void startReplacementAudio(File audio, long from, long length) {
+        stopPreviewAudio();
+        previewAudioActive = true;
+        previewAudioStart = from;
+        previewAudioEnd = from + length;
+        try {
+            previewPlayer = new MediaPlayer();
+            previewPlayer.setDataSource(audio.getAbsolutePath());
+            previewPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                public void onPrepared(MediaPlayer player) {
+                    if (!previewAudioActive) { stopPreviewAudio(); return; }
+                    player.seekTo((int) previewAudioStart);
+                    player.start();
+                    ui.removeCallbacks(previewAudioGuard);
+                    ui.post(previewAudioGuard);
+                }
+            });
+            previewPlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                public void onCompletion(MediaPlayer player) {
+                    if (!previewAudioActive) return;
+                    try { player.seekTo((int) previewAudioStart); player.start(); }
+                    catch (IllegalStateException ignored) { }
+                }
+            });
+            previewPlayer.prepareAsync();
+        } catch (Exception e) {
+            stopPreviewAudio();
+            toast("Replacement audio preview start avvaledu");
+        }
+    }
+
     private void stopPreviewAudio() {
         previewAudioActive = false;
         ui.removeCallbacks(previewAudioGuard);
@@ -728,7 +771,7 @@ public class MainActivity extends Activity {
                             startBar.setMax(max);
                             endBar.setMax(max);
                             startBar.setProgress(0);
-                            endBar.setProgress(Math.min(max, 50));
+                            endBar.setProgress(Math.min(max, 100));
                             if (s.video) {
                                 soundMode.check(100);
                                 select(1);

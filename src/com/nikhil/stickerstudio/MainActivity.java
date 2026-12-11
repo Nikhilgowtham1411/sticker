@@ -407,18 +407,17 @@ public class MainActivity extends Activity {
         final RectF crop = new RectF(cropView.crop);
         work("Sound sticker pack tayaru avutundi...", new Job() {
             public String run() throws Exception {
-                File ogg = new File(getCacheDir(), "sound_" + System.currentTimeMillis() + ".ogg");
+                File ogg = new File(getCacheDir(), "sound_" + System.currentTimeMillis() + ".opus");
                 int seconds = SoundSticker.ogg(audio, audioStart, length, ogg);
                 byte[] sound = new byte[(int) ogg.length()];
                 DataInputStream in = new DataInputStream(new FileInputStream(ogg));
                 try { in.readFully(sound); } finally { in.close(); }
                 byte[] webp = Maker.sticker(s, style, crop, from, from + length);
-                byte[] tagged = SoundSticker.tag(webp, sound);
-                packId = Packs.add(MainActivity.this, packId, tagged);
+                packId = Packs.add(MainActivity.this, packId, webp);
                 Packs.Pack p = Packs.find(Packs.load(MainActivity.this), packId);
                 if (p == null || p.files.isEmpty()) throw new IOException("Sticker pack save avvaledu");
                 String stickerName = p.files.get(p.files.size() - 1);
-                String audioName = stickerName.substring(0, stickerName.lastIndexOf('.')) + ".ogg";
+                String audioName = stickerName.substring(0, stickerName.lastIndexOf('.')) + ".opus";
                 File audioOut = new File(Packs.dir(MainActivity.this, p), audioName);
                 FileOutputStream out = new FileOutputStream(audioOut);
                 try { out.write(sound); } finally { out.close(); }

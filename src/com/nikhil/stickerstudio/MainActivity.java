@@ -77,26 +77,48 @@ public class MainActivity extends Activity {
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(16), dp(8), dp(12), dp(8));
+        header.setPadding(dp(18), dp(14), dp(18), dp(12));
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(this);
-        name.setText("Sticker Studio");
-        name.setTextSize(20);
+        name.setText("STICKER STUDIO");
+        name.setTextSize(18);
+        name.setLetterSpacing(0.06f);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setTextColor(Color.WHITE);
-        header.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        button(header, "＋ Add video", new Runnable() {
-            public void run() {
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Create • Edit • Share");
+        subtitle.setTextSize(11);
+        subtitle.setTextColor(0xFF9BAAB3);
+        brand.addView(name);
+        brand.addView(subtitle);
+        header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        Button addMedia = new Button(this);
+        addMedia.setText("+  Import");
+        addMedia.setTextSize(13);
+        addMedia.setAllCaps(false);
+        addMedia.setTypeface(Typeface.DEFAULT_BOLD);
+        addMedia.setTextColor(Color.WHITE);
+        addMedia.setStateListAnimator(null);
+        addMedia.setBackground(round(0xFF16A085));
+        addMedia.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
                 pick("*/*", new String[]{"video/*", "image/*"}, PICK_MEDIA, false);
             }
         });
+        header.addView(addMedia, new LinearLayout.LayoutParams(-2, dp(44)));
         screen.addView(header);
 
         FrameLayout stage = new FrameLayout(this);
+        stage.setBackground(round(0xFF17232B));
+        stage.setClipToOutline(true);
         cropView = new CropView(this);
         preview = new PreviewView(this, style, cropView);
         stage.addView(cropView);
         stage.addView(preview);
-        screen.addView(stage, new LinearLayout.LayoutParams(-1, 0, 11));
+        LinearLayout.LayoutParams stageLp = new LinearLayout.LayoutParams(-1, 0, 10);
+        stageLp.setMargins(dp(14), dp(4), dp(14), dp(8));
+        screen.addView(stage, stageLp);
         cropView.changed = new Runnable() {
             public void run() {
                 preview.clip = null;
@@ -114,11 +136,11 @@ public class MainActivity extends Activity {
         scroll = new ScrollView(this);
         pages = new LinearLayout(this);
         pages.setOrientation(LinearLayout.VERTICAL);
-        pages.setPadding(dp(16), dp(4), dp(16), dp(24));
+        pages.setPadding(dp(14), dp(8), dp(14), dp(28));
         scroll.addView(pages);
         screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 10));
 
-        tab("✂ Crop");
+        tab("Crop");
 
         LinearLayout ratios = scrollRow();
         String[] names = {"1:1", "16:9", "9:16", "4:3", "3:4", "Free"};
@@ -138,7 +160,7 @@ public class MainActivity extends Activity {
         });
         hint("Crop box ni drag cheyyandi. Video upload ayyaka Trim tab lo preview + sound play avutayi.");
 
-        tab("⏱ Trim");
+        tab("Trim");
         trimLabel = hint("Video select chesaka trim cheyochu");
         startBar = seek(root, 1, 0, new Pick() {
             public void on(int v) {
@@ -159,7 +181,7 @@ public class MainActivity extends Activity {
         });
 
         
-        tab("🔊 Sound");
+        tab("Sound");
         soundMode = new RadioGroup(this);
         String[] modes = {"Original video audio (default)", "Mute video", "Replace with audio file"};
         for (int i = 0; i < modes.length; i++) {
@@ -202,7 +224,7 @@ public class MainActivity extends Activity {
         hint("Audio + animated WebP oka pack lo save avutayi. Add to WhatsApp button tho pack install try cheyyandi. "
                 + "Sound-pack integration experimental; WhatsApp official third-party audio schema publish cheyyaledu.");
 
-        tab("🅰 Text");
+        tab("Text");
         EditText text = new EditText(this);
         text.setHint("Text rayandi (Telugu / English / emoji)");
         text.setTextColor(Color.WHITE);
@@ -257,7 +279,7 @@ public class MainActivity extends Activity {
         hint("Preview meeda drag chesthe text kadulutundi.");
 
         
-        tab("▢ Border");
+        tab("Border");
         label("Thickness");
         seek(root, 40, 0, new Pick() {
             public void on(int v) {
@@ -277,7 +299,7 @@ public class MainActivity extends Activity {
         });
 
         
-        tab("📚 Pack");
+        tab("Pack");
         button(root, "➕  Sticker create → pack lo add", new Runnable() {
             public void run() {
                 createSticker();
@@ -317,28 +339,36 @@ public class MainActivity extends Activity {
         final int index = panels.size();
         Button b = new Button(this);
         b.setText(name);
+        b.setTextSize(13);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setAllCaps(false);
         b.setTextColor(Color.WHITE);
         b.setStateListAnimator(null);
+        b.setPadding(dp(18), 0, dp(18), 0);
+        b.setBackground(round(0xFF202E37));
         b.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 select(index);
             }
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(40));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(42));
         lp.rightMargin = dp(6);
         tabBar.addView(b, lp);
         tabs.add(b);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        pages.addView(root);
+        root.setPadding(dp(14), dp(12), dp(14), dp(14));
+        root.setBackground(round(0xFF14212A));
+        LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(-1, -2);
+        panelLp.setMargins(0, dp(4), 0, dp(8));
+        pages.addView(root, panelLp);
         panels.add(root);
     }
 
     private void select(int index) {
         for (int i = 0; i < panels.size(); i++) {
             panels.get(i).setVisibility(i == index ? View.VISIBLE : View.GONE);
-            tabs.get(i).setBackground(round(i == index ? 0xFF00A884 : 0xFF202C33));
+            tabs.get(i).setBackground(round(i == index ? 0xFF16A085 : 0xFF202E37));
         }
         boolean cropping = index == 0;
         cropView.setVisibility(cropping ? View.VISIBLE : View.GONE);
@@ -873,7 +903,7 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextColor(Color.WHITE);
-        t.setPadding(0, dp(6), 0, dp(2));
+        t.setTextSize(14);\n        t.setTypeface(Typeface.DEFAULT_BOLD);\n        t.setPadding(0, dp(10), 0, dp(4));
         root.addView(t);
         return t;
     }
@@ -881,7 +911,7 @@ public class MainActivity extends Activity {
     private TextView hint(String s) {
         TextView t = label(s);
         t.setTextColor(0xFF8696A0);
-        t.setTextSize(12);
+        t.setTextSize(12);\n        t.setTypeface(Typeface.DEFAULT);
         return t;
     }
 
@@ -895,11 +925,14 @@ public class MainActivity extends Activity {
     private void button(LinearLayout parent, String s, final Runnable action) {
         Button b = new Button(this);
         b.setText(s);
+        b.setTextSize(13);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setAllCaps(false);
         b.setTextColor(Color.WHITE);
         b.setStateListAnimator(null);
         b.setPadding(dp(14), 0, dp(14), 0);
-        b.setBackground(round(parent.getOrientation() == LinearLayout.VERTICAL ? 0xFF00A884 : 0xFF202C33));
+        boolean primary = s.contains("WhatsApp") || s.contains("Sticker create") || s.contains("Play video");
+        b.setBackground(round(primary ? 0xFF16A085 : (parent.getOrientation() == LinearLayout.VERTICAL ? 0xFF263640 : 0xFF202E37)));
         b.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 action.run();

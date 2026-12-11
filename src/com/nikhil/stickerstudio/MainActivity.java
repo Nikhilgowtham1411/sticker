@@ -2,12 +2,14 @@ package com.nikhil.stickerstudio;
 
 import android.app.*;
 import android.content.*;
+import android.content.ContentValues;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
+import android.os.Environment;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
@@ -216,7 +218,7 @@ public class MainActivity extends Activity {
                 if (newAudio != null) audioLabel.setText("Audio start: " + time(v * 100L));
             }
         });
-        button(root, "Create sound sticker → WhatsApp pack", new Runnable() {
+        button(root, "Export video for WhatsApp sound sticker", new Runnable() {\n            public void run() {\n                exportSoundVideo();\n            }\n        });\n        button(root, "Create sound sticker → WhatsApp pack (unsupported)", new Runnable() {
             public void run() {
                 createSoundSticker();
             }
@@ -441,6 +443,72 @@ public class MainActivity extends Activity {
                         + ", bytes=" + sound.length + ", seconds=" + seconds);
                 return "Sound sticker ready (" + seconds + " sec, " + sound.length
                         + " bytes). Add it to WhatsApp, then test by tapping the speaker icon in a chat.";
+            }
+        });
+    }
+
+
+    // Export a square H.264/AAC video for WhatsApp's own sound-sticker editor.
+    private void exportSoundVideo() {
+        if (source == null) {
+            toast("Mundu video / photo select cheyandi");
+            return;
+        }
+        final Source s = source;
+        final int mode = soundMode.getCheckedRadioButtonId() - 100;
+        if (mode == 1) {
+            toast("Sound mode mute lo undi. Original audio or replacement audio select cheyandi");
+            return;
+        }
+        if (mode == 2 && newAudio == null) {
+            toast("Replacement audio file select cheyandi");
+            return;
+        }
+        if (mode == 0 && !s.video) {
+            toast("Photo ki replacement audio select cheyandi");
+            return;
+        }
+        final File audio = mode == 0 ? s.file : newAudio;
+        final long audioStart = mode == 0 ? start() : audioBar.getProgress() * 100L;
+        final long from = start();
+        final long length = s.video ? Math.max(1000, Math.min(10000, end() - from)) : 5000;
+        final RectF crop = new RectF(cropView.crop);
+        work("Sound video export avutundi...", new Job() {
+            public String run() throws Exception {
+                File temp = new File(getCacheDir(), "wa_sound_" + System.currentTimeMillis() + ".mp4");
+                Mp4Maker.make(s, style, crop, from, length, audio, audioStart, Color.TRANSPARENT, temp);
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, "StickerStudio_Sound_" + System.currentTimeMillis() + ".mp4");
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/StickerStudio");
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                Uri saved = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
+                if (saved == null) throw new IOException("Gallery lo save cheyyalekapoyanu");
+                InputStream in = new FileInputStream(temp);
+                OutputStream out = getContentResolver().openOutputStream(saved);
+                try {
+                    byte[] buffer = new byte[65536];
+                    int n;
+                    while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                } finally {
+                    in.close();
+                    if (out != null) out.close();
+                    temp.delete();
+                }
+                ContentValues ready = new ContentValues();
+                ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                getContentResolver().update(saved, ready, null, null);
+                final Uri shareUri = saved;
+                ui.post(new Runnable() {
+                    public void run() {
+                        Intent send = new Intent(Intent.ACTION_SEND);
+                        send.setType("video/mp4");
+                        send.putExtra(Intent.EXTRA_STREAM, shareUri);
+                        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(send, "Open / share exported sound video"));
+                    }
+                });
+                return "MP4 Gallery > Movies/StickerStudio lo save ayindi. WhatsApp lo sticker tray open chesi + / Create sticker > Gallery video select cheyyandi. WhatsApp editor lo sound/audio option kanipisthe enable chesi sticker send cheyyandi.";
             }
         });
     }

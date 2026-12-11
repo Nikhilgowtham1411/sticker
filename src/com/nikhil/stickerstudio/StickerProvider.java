@@ -58,7 +58,7 @@ public class StickerProvider extends ContentProvider {
             Packs.Pack p = Packs.find(Packs.load(getContext()), s.get(1));
             String name = s.get(2);
             if (p != null && (name.equals("tray.png") || p.published().contains(name)
-                    || (name.endsWith(".ogg") && new File(Packs.dir(getContext(), p), name).isFile()))) {
+                    || (name.endsWith(".opus") && new File(Packs.dir(getContext(), p), name).isFile()))) {
                 if (name.startsWith("copy")) name = name.substring(name.indexOf('_') + 1);
                 File f = new File(Packs.dir(getContext(), p), name);
                 return new AssetFileDescriptor(ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY),
@@ -75,7 +75,7 @@ public class StickerProvider extends ContentProvider {
         if (first.equals("metadata"))
             return (s.size() > 1 ? "vnd.android.cursor.item" : "vnd.android.cursor.dir") + "/vnd." + AUTHORITY + ".metadata";
         if (first.equals("stickers")) return "vnd.android.cursor.dir/vnd." + AUTHORITY + ".stickers";
-        if (uri.toString().endsWith(".ogg")) return "audio/ogg; codecs=opus";
+        if (uri.toString().endsWith(".opus")) return "audio/ogg";
         return uri.toString().endsWith(".png") ? "image/png" : "image/webp";
     }
 

@@ -23,3 +23,6 @@ A GitHub Actions workflow builds a debug APK and uploads it as an artifact:
 - Download the `StickerStudio-experimental-debug` artifact from the completed workflow run.
 
 This is an unsigned debug APK, suitable for local testing. It is not a Play Store release.
+
+
+Build workflow status is tracked in GitHub Actions; the APK is not considered ready until the workflow succeeds and the sound sticker is confirmed inside WhatsApp.

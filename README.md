@@ -1,9 +1,25 @@
 # Sticker Studio
 
-Android 10+ app: make WhatsApp animated stickers from video/photo (crop, custom ratio, trim, border, text, fonts, animations, packs) sound stickers, and 512x512 MP4s.
+Android 10+ animated sticker editor and experimental WhatsApp sound-sticker pack prototype.
 
-**Download:** [apk/StickerStudio.apk](https://github.com/Nikhilgowtham1411/sticker/raw/main/apk/StickerStudio.apk)
+## Standard sticker packs
+- Create animated WebP stickers from photos and videos.
+- Crop, trim, add text, borders, fonts and animation effects.
+- Add standard sticker packs to WhatsApp using the documented Android sticker content-provider handoff.
 
-Sticker packs cannot carry audio. Sound stickers are sent by `engine/` (whatsmeow, an unofficial client): this breaks WhatsApp's terms and the sending number can be banned.
+## Experimental sound sticker packs
+- Select a video or photo and choose original video audio or an imported audio file.
+- Encode audio as Ogg/Opus and generate the sticker WebP with a sound hash metadata tag.
+- Store the Ogg sidecar with the sticker in the app's internal pack.
+- Expose the audio sidecar as an additional content-provider column and attempt WhatsApp pack import through the existing **Add to WhatsApp** action.
+- No phone number, QR pairing, linked-device session, or gallery export is used in this experimental flow.
 
-Build: `KEYSTORE=key.jks KEYPASS=... ./build.sh` (the signing key is not in this repo).
+**Important:** WhatsApp's public third-party sticker-pack API documentation currently describes image/animated WebP stickers and does not document the audio sidecar column used here. The audio metadata/provider extension is experimental and may be ignored or rejected by WhatsApp. A successful pack import does not prove sound playback works in WhatsApp. This build is intended to test whether the current WhatsApp Android client recognizes the sound sticker metadata.
+
+## Build APK
+A GitHub Actions workflow builds a debug APK and uploads it as an artifact:
+- Actions workflow: `.github/workflows/sound-sticker-apk.yml`
+- Run it from the `experiment/whatsapp-native-sound-pack` branch.
+- Download the `StickerStudio-experimental-debug` artifact from the completed workflow run.
+
+This is an unsigned debug APK, suitable for local testing. It is not a Play Store release.

@@ -38,13 +38,13 @@ public class StickerProvider extends ContentProvider {
             return c;
         }
         if (s.get(0).equals("stickers") && s.size() > 1) {
-            MatrixCursor c = new MatrixCursor(new String[]{"sticker_file_name", "sticker_emoji", "sticker_audio_file_name"});
+            MatrixCursor c = new MatrixCursor(new String[]{"sticker_file_name", "sticker_emoji", "sticker_accessibility_text", "sticker_sound_file_name"});
             Packs.Pack p = Packs.find(packs, s.get(1));
             if (p != null) for (String f : p.published()) {
                 String base = f.startsWith("copy") ? f.substring(f.indexOf('_') + 1) : f;
-                String audio = base.substring(0, base.lastIndexOf('.')) + ".ogg";
-                File audioFile = new File(Packs.dir(getContext(), p), audio);
-                c.addRow(new Object[]{f, "🔊", audioFile.isFile() ? audio : ""});
+                String sound = base.substring(0, base.lastIndexOf('.')) + ".opus";
+                File soundFile = new File(Packs.dir(getContext(), p), sound);
+                c.addRow(new Object[]{f, "🔊", "Sound sticker", soundFile.isFile() ? sound : ""});
             }
             return c;
         }

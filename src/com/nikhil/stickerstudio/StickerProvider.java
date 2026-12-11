@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import java.io.File;
 import java.io.FileNotFoundException;
+import android.util.Log;
 import java.util.List;
 
 /** The interface WhatsApp reads sticker packs through. */
@@ -42,10 +43,14 @@ public class StickerProvider extends ContentProvider {
             Packs.Pack p = Packs.find(packs, s.get(1));
             if (p != null) for (String f : p.published()) {
                 String base = f.startsWith("copy") ? f.substring(f.indexOf('_') + 1) : f;
-                String sound = base.substring(0, base.lastIndexOf('.')) + ".opus";
+                String stem = base.substring(0, base.lastIndexOf('.'));
+                String sound = stem + ".opus";
                 File soundFile = new File(Packs.dir(getContext(), p), sound);
-                c.addRow(new Object[]{f, "🔊", "Sound sticker", soundFile.isFile() ? sound : ""});
+                String soundName = soundFile.isFile() && soundFile.length() > 0 ? sound : null;
+                c.addRow(new Object[]{f, "🔊", "Sound sticker", soundName});
+                Log.i("StickerProvider", "sticker=" + f + " sound=" + soundName);
             }
+            c.setNotificationUri(getContext().getContentResolver(), uri);
             return c;
         }
         return null;
@@ -57,12 +62,28 @@ public class StickerProvider extends ContentProvider {
         if (s.size() == 3 && s.get(0).equals("stickers_asset")) {
             Packs.Pack p = Packs.find(Packs.load(getContext()), s.get(1));
             String name = s.get(2);
-            if (p != null && (name.equals("tray.png") || p.published().contains(name)
-                    || (name.endsWith(".opus") && new File(Packs.dir(getContext(), p), name).isFile()))) {
-                if (name.startsWith("copy")) name = name.substring(name.indexOf('_') + 1);
-                File f = new File(Packs.dir(getContext(), p), name);
-                return new AssetFileDescriptor(ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY),
-                        0, AssetFileDescriptor.UNKNOWN_LENGTH);
+            if (p != null) {
+                boolean allowed = name.equals("tray.png") || p.published().contains(name);
+                if (!allowed && (name.endsWith(".opus") || name.endsWith(".m4a"))) {
+                    for (String sticker : p.published()) {
+                        String base = sticker.startsWith("copy") ? sticker.substring(sticker.indexOf('_') + 1) : sticker;
+                        String sound = base.substring(0, base.lastIndexOf('.'));
+                        if (name.equals(sound + ".opus") || name.equals(sound + ".m4a")) {
+                            allowed = true;
+                            break;
+                        }
+                    }
+                }
+                if (allowed) {
+                    if (name.startsWith("copy")) name = name.substring(name.indexOf('_') + 1);
+                    File f = new File(Packs.dir(getContext(), p), name);
+                    if (f.isFile() && f.length() > 0) {
+                        Log.i("StickerProvider", "openAssetFile name=" + name + " bytes=" + f.length());
+                        return new AssetFileDescriptor(
+                                ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY),
+                                0, f.length());
+                    }
+                }
             }
         }
         throw new FileNotFoundException(uri.toString());
@@ -75,8 +96,10 @@ public class StickerProvider extends ContentProvider {
         if (first.equals("metadata"))
             return (s.size() > 1 ? "vnd.android.cursor.item" : "vnd.android.cursor.dir") + "/vnd." + AUTHORITY + ".metadata";
         if (first.equals("stickers")) return "vnd.android.cursor.dir/vnd." + AUTHORITY + ".stickers";
-        if (uri.toString().endsWith(".opus")) return "audio/ogg";
-        return uri.toString().endsWith(".png") ? "image/png" : "image/webp";
+        String name = uri.getLastPathSegment();
+        if (name != null && name.endsWith(".opus")) return "audio/ogg";
+        if (name != null && name.endsWith(".m4a")) return "audio/mp4";
+        return name != null && name.endsWith(".png") ? "image/png" : "image/webp";
     }
 
     @Override

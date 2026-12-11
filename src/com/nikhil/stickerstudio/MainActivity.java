@@ -2,13 +2,14 @@ package com.nikhil.stickerstudio;
 
 import android.app.*;
 import android.content.*;
+import android.content.ContentValues;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
-import android.net.ConnectivityManager;
-import android.net.LinkProperties;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
+import android.os.Environment;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
@@ -36,6 +37,20 @@ public class MainActivity extends Activity {
     private String packId = "";
     private volatile int frameRequest;
     private boolean busy;
+    private MediaPlayer previewPlayer;
+    private boolean previewAudioActive;
+    private long previewAudioStart, previewAudioEnd;
+    private final Runnable previewAudioGuard = new Runnable() {
+        public void run() {
+            if (previewPlayer == null || !previewAudioActive) return;
+            try {
+                if (previewPlayer.isPlaying() && previewPlayer.getCurrentPosition() >= previewAudioEnd) {
+                    previewPlayer.seekTo((int) previewAudioStart);
+                }
+                ui.postDelayed(this, 80);
+            } catch (IllegalStateException ignored) { }
+        }
+    };
 
     private interface Job {
         String run() throws Exception;
@@ -50,7 +65,6 @@ public class MainActivity extends Activity {
     private final List<LinearLayout> panels = new ArrayList<LinearLayout>();
     private LinearLayout tabBar, pages;
     private ScrollView scroll;
-    private EditText number, myNumber;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -65,26 +79,48 @@ public class MainActivity extends Activity {
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(16), dp(8), dp(12), dp(8));
+        header.setPadding(dp(18), dp(14), dp(18), dp(12));
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(this);
-        name.setText("Sticker Studio");
-        name.setTextSize(20);
+        name.setText("STICKER STUDIO");
+        name.setTextSize(18);
+        name.setLetterSpacing(0.06f);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setTextColor(Color.WHITE);
-        header.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        button(header, "＋ Video / Photo", new Runnable() {
-            public void run() {
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Create • Edit • Share");
+        subtitle.setTextSize(11);
+        subtitle.setTextColor(0xFF9BAAB3);
+        brand.addView(name);
+        brand.addView(subtitle);
+        header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        Button addMedia = new Button(this);
+        addMedia.setText("+  Import");
+        addMedia.setTextSize(13);
+        addMedia.setAllCaps(false);
+        addMedia.setTypeface(Typeface.DEFAULT_BOLD);
+        addMedia.setTextColor(Color.WHITE);
+        addMedia.setStateListAnimator(null);
+        addMedia.setBackground(round(0xFF16A085));
+        addMedia.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
                 pick("*/*", new String[]{"video/*", "image/*"}, PICK_MEDIA, false);
             }
         });
+        header.addView(addMedia, new LinearLayout.LayoutParams(-2, dp(44)));
         screen.addView(header);
 
         FrameLayout stage = new FrameLayout(this);
+        stage.setBackground(round(0xFF17232B));
+        stage.setClipToOutline(true);
         cropView = new CropView(this);
         preview = new PreviewView(this, style, cropView);
         stage.addView(cropView);
         stage.addView(preview);
-        screen.addView(stage, new LinearLayout.LayoutParams(-1, 0, 11));
+        LinearLayout.LayoutParams stageLp = new LinearLayout.LayoutParams(-1, 0, 10);
+        stageLp.setMargins(dp(14), dp(4), dp(14), dp(8));
+        screen.addView(stage, stageLp);
         cropView.changed = new Runnable() {
             public void run() {
                 preview.clip = null;
@@ -102,11 +138,11 @@ public class MainActivity extends Activity {
         scroll = new ScrollView(this);
         pages = new LinearLayout(this);
         pages.setOrientation(LinearLayout.VERTICAL);
-        pages.setPadding(dp(16), dp(4), dp(16), dp(24));
+        pages.setPadding(dp(14), dp(8), dp(14), dp(28));
         scroll.addView(pages);
         screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 10));
 
-        tab("✂ Crop");
+        tab("Crop");
 
         LinearLayout ratios = scrollRow();
         String[] names = {"1:1", "16:9", "9:16", "4:3", "3:4", "Free"};
@@ -124,9 +160,9 @@ public class MainActivity extends Activity {
                 customRatio();
             }
         });
-        hint("Box ni drag cheyandi. Green dot tho size marchandi.");
+        hint("Crop box ni drag cheyyandi. Video upload ayyaka Trim tab lo preview + sound play avutayi.");
 
-        tab("⏱ Trim");
+        tab("Trim");
         trimLabel = hint("Video select chesaka trim cheyochu");
         startBar = seek(root, 1, 0, new Pick() {
             public void on(int v) {
@@ -140,16 +176,16 @@ public class MainActivity extends Activity {
                 trimChanged(v);
             }
         });
-        button(root, "▶  Trim chesina part play", new Runnable() {
+        button(root, "▶  Play video + original audio", new Runnable() {
             public void run() {
                 playClip();
             }
         });
 
         
-        tab("🔊 Sound");
+        tab("Sound");
         soundMode = new RadioGroup(this);
-        String[] modes = {"Video lo unna sound", "Mute", "Kotha audio upload"};
+        String[] modes = {"Original video audio (default)", "Mute video", "Replace with audio file"};
         for (int i = 0; i < modes.length; i++) {
             RadioButton r = new RadioButton(this);
             r.setId(100 + i);
@@ -158,8 +194,20 @@ public class MainActivity extends Activity {
             soundMode.addView(r);
         }
         soundMode.check(100);
+        soundMode.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            public void onCheckedChanged(RadioGroup group, int checkedId) {
+                if (checkedId == 101) {
+                    stopPreviewAudio();
+                } else if (checkedId == 100 && source != null && source.video) {
+                    startPreviewAudio(source, start(), end());
+                } else if (checkedId == 102 && newAudio != null) {
+                    startReplacementAudio(newAudio, audioBar.getProgress() * 100L,
+                            Math.max(500, Math.min(10000, end() - start())));
+                }
+            }
+        });
         root.addView(soundMode);
-        button(root, "🎵  Audio file select", new Runnable() {
+        button(root, "＋  Choose replacement audio", new Runnable() {
             public void run() {
                 pick("*/*", new String[]{"audio/*", "video/*"}, PICK_AUDIO, false);
             }
@@ -170,30 +218,20 @@ public class MainActivity extends Activity {
                 if (newAudio != null) audioLabel.setText("Audio start: " + time(v * 100L));
             }
         });
-        label("Mee number (pampedi). Spare number vaadandi");
-        myNumber = savedNumber("mine");
-        label("Evariki pampali?");
-        number = savedNumber("number");
-        button(root, "🔊  Sound sticker pampu", new Runnable() {
+        button(root, "Export video for WhatsApp sound sticker", new Runnable() {
             public void run() {
-                sendSound();
+                exportSoundVideo();
             }
         });
-        button(root, "💾  MP4 save / share (video ga)", new Runnable() {
+        button(root, "Create sound sticker → WhatsApp pack (unsupported)", new Runnable() {
             public void run() {
-                saveMp4();
+                createSoundSticker();
             }
         });
-        button(root, "Link remove (vere number kosam)", new Runnable() {
-            public void run() {
-                new File(getFilesDir(), "session.db").delete();
-                toast("Link teesesanu");
-            }
-        });
-        hint("Modati saari pairing code vastundi: WhatsApp > Linked devices > Link a device > Link with phone number. "
-                + "Idi unofficial daari, pampe number ban avvochu. Video 5 sec varaku.");
+        hint("Audio + animated WebP oka pack lo save avutayi. Add to WhatsApp button tho pack install try cheyyandi. "
+                + "Sound-pack integration experimental; WhatsApp official third-party audio schema publish cheyyaledu.");
 
-        tab("🅰 Text");
+        tab("Text");
         EditText text = new EditText(this);
         text.setHint("Text rayandi (Telugu / English / emoji)");
         text.setTextColor(Color.WHITE);
@@ -248,7 +286,7 @@ public class MainActivity extends Activity {
         hint("Preview meeda drag chesthe text kadulutundi.");
 
         
-        tab("▢ Border");
+        tab("Border");
         label("Thickness");
         seek(root, 40, 0, new Pick() {
             public void on(int v) {
@@ -268,7 +306,7 @@ public class MainActivity extends Activity {
         });
 
         
-        tab("📚 Pack");
+        tab("Pack");
         button(root, "➕  Sticker create → pack lo add", new Runnable() {
             public void run() {
                 createSticker();
@@ -308,30 +346,38 @@ public class MainActivity extends Activity {
         final int index = panels.size();
         Button b = new Button(this);
         b.setText(name);
+        b.setTextSize(13);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setAllCaps(false);
         b.setTextColor(Color.WHITE);
         b.setStateListAnimator(null);
+        b.setPadding(dp(18), 0, dp(18), 0);
+        b.setBackground(round(0xFF202E37));
         b.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 select(index);
             }
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(40));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(42));
         lp.rightMargin = dp(6);
         tabBar.addView(b, lp);
         tabs.add(b);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        pages.addView(root);
+        root.setPadding(dp(14), dp(12), dp(14), dp(14));
+        root.setBackground(round(0xFF14212A));
+        LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(-1, -2);
+        panelLp.setMargins(0, dp(4), 0, dp(8));
+        pages.addView(root, panelLp);
         panels.add(root);
     }
 
     private void select(int index) {
         for (int i = 0; i < panels.size(); i++) {
             panels.get(i).setVisibility(i == index ? View.VISIBLE : View.GONE);
-            tabs.get(i).setBackground(round(i == index ? 0xFF00A884 : 0xFF202C33));
+            tabs.get(i).setBackground(round(i == index ? 0xFF16A085 : 0xFF202E37));
         }
-        boolean cropping = index < 2;
+        boolean cropping = index == 0;
         cropView.setVisibility(cropping ? View.VISIBLE : View.GONE);
         preview.setVisibility(cropping ? View.GONE : View.VISIBLE);
         scroll.scrollTo(0, 0);
@@ -346,29 +392,9 @@ public class MainActivity extends Activity {
 
     // ---------- sound sticker ----------
 
-    private EditText savedNumber(String key) {
-        EditText e = number("10 digit number");
-        e.setTextColor(Color.WHITE);
-        e.setHintTextColor(0xFF8696A0);
-        e.setText(getPreferences(0).getString(key, ""));
-        root.addView(e);
-        return e;
-    }
-
-    private static String withCountry(EditText e) {
-        String n = e.getText().toString().replaceAll("\\D", "");
-        return n.length() == 10 ? "91" + n : n;
-    }
-
-    private void sendSound() {
+    private void createSoundSticker() {
         if (source == null) {
             toast("Mundu video / photo select cheyandi");
-            return;
-        }
-        final String mine = withCountry(myNumber), to = withCountry(number);
-        final boolean linked = new File(getFilesDir(), "session.db").exists();
-        if (to.length() < 11 || (!linked && mine.length() < 11)) {
-            toast("Numbers ivvandi");
             return;
         }
         final Source s = source;
@@ -381,76 +407,113 @@ public class MainActivity extends Activity {
             toast("Audio file select cheyandi");
             return;
         }
-        getPreferences(0).edit().putString("mine", myNumber.getText().toString())
-                .putString("number", number.getText().toString()).apply();
         final File audio = mode == 0 ? s.file : newAudio;
         final long audioStart = mode == 0 ? start() : audioBar.getProgress() * 100L;
         final long from = start();
         final long length = s.video ? Math.max(500, Math.min(5000, end() - from)) : 10000;
         final RectF crop = new RectF(cropView.crop);
-        final String dns = dnsServers();
-        work("Sound sticker tayaru avutundi...", new Job() {
+        work("Sound sticker pack tayaru avutundi...", new Job() {
             public String run() throws Exception {
-                File ogg = new File(getCacheDir(), "sound.ogg");
-                File webp = new File(getCacheDir(), "sound.webp");
+                File ogg = new File(getCacheDir(), "sound_" + System.currentTimeMillis() + ".opus");
                 int seconds = SoundSticker.ogg(audio, audioStart, length, ogg);
-                byte[] sticker = Maker.sticker(s, style, crop, from, from + length);
-                DataInputStream in = new DataInputStream(new FileInputStream(ogg));
                 byte[] sound = new byte[(int) ogg.length()];
-                in.readFully(sound);
-                in.close();
-                OutputStream out = new FileOutputStream(webp);
-                out.write(SoundSticker.tag(sticker, sound));
-                out.close();
-                return runEngine(new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libsender.so",
-                        "-dir", getFilesDir().getPath(), "-dns", dns, "-phone", mine, "-to", to,
-                        "-webp", webp.getPath(), "-ogg", ogg.getPath(), "-seconds", String.valueOf(seconds)));
+                DataInputStream in = new DataInputStream(new FileInputStream(ogg));
+                try { in.readFully(sound); } finally { in.close(); }
+                byte[] webp = Maker.sticker(s, style, crop, from, from + length);
+                packId = Packs.add(MainActivity.this, packId, webp);
+                Packs.Pack p = Packs.find(Packs.load(MainActivity.this), packId);
+                if (p == null || p.files.isEmpty()) throw new IOException("Sticker pack save avvaledu");
+                String stickerName = p.files.get(p.files.size() - 1);
+                String audioName = stickerName.substring(0, stickerName.lastIndexOf('.')) + ".opus";
+                File audioOut = new File(Packs.dir(MainActivity.this, p), audioName);
+                FileOutputStream out = new FileOutputStream(audioOut);
+                try { out.write(sound); } finally { out.close(); }
+                if (sound.length < 4 || sound[0] != 'O' || sound[1] != 'g'
+                        || sound[2] != 'g' || sound[3] != 'S') {
+                    audioOut.delete();
+                    throw new IOException("Generated audio is not a valid Ogg/Opus container");
+                }
+                if (sound.length > 1024 * 1024 || seconds > 10) {
+                    audioOut.delete();
+                    throw new IOException("WhatsApp sound limit: maximum 1 MB and 10 seconds");
+                }
+                // WhatsApp caches packs by image_data_version; bump again after attaching sound.
+                List<Packs.Pack> updated = Packs.load(MainActivity.this);
+                Packs.Pack updatedPack = Packs.find(updated, p.id);
+                if (updatedPack != null) {
+                    updatedPack.version++;
+                    Packs.save(MainActivity.this, updated);
+                }
+                android.util.Log.i("StickerStudio", "Sound attached: " + audioName
+                        + ", bytes=" + sound.length + ", seconds=" + seconds);
+                return "Sound sticker ready (" + seconds + " sec, " + sound.length
+                        + " bytes). Add it to WhatsApp, then test by tapping the speaker icon in a chat.";
             }
         });
     }
 
-    private String dnsServers() {
-        StringBuilder b = new StringBuilder();
-        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-        LinkProperties p = cm.getActiveNetwork() == null ? null : cm.getLinkProperties(cm.getActiveNetwork());
-        if (p != null) {
-            for (java.net.InetAddress a : p.getDnsServers()) b.append(a.getHostAddress()).append(',');
+
+    // Export a square H.264/AAC video for WhatsApp's own sound-sticker editor.
+    private void exportSoundVideo() {
+        if (source == null) {
+            toast("Mundu video / photo select cheyandi");
+            return;
         }
-        return b.toString();
-    }
-
-    private String runEngine(ProcessBuilder builder) throws Exception {
-        java.lang.Process process = builder.redirectErrorStream(true).start();
-        BufferedReader r = new BufferedReader(new InputStreamReader(process.getInputStream(), "UTF-8"));
-        String line, last = "";
-        while ((line = r.readLine()) != null) {
-            android.util.Log.i("StickerEngine", line);
-            last = line;
-            if (line.startsWith("CODE ")) showCode(line.substring(5));
-            else if (line.startsWith("STATUS ")) status(line.substring(7));
-            else if (line.equals("OK")) return "Sound sticker pampanu ✅ Chat lo tap chesi chudandi";
-            else if (line.startsWith("ERR ")) return line.substring(4);
+        final Source s = source;
+        final int mode = soundMode.getCheckedRadioButtonId() - 100;
+        if (mode == 1) {
+            toast("Sound mode mute lo undi. Original audio or replacement audio select cheyandi");
+            return;
         }
-        return "Engine aagipoyindi: " + last;
-    }
-
-    private void showCode(final String code) {
-        ui.post(new Runnable() {
-            public void run() {
-                ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
-                        .setPrimaryClip(ClipData.newPlainText("code", code));
-                new AlertDialog.Builder(MainActivity.this).setTitle("Pairing code: " + code)
-                        .setMessage("Copy ayindi. WhatsApp > Linked devices > Link a device > "
-                                + "Link with phone number lo paste cheyandi. Ee app close cheyakandi.")
-                        .setPositiveButton("OK", null).show();
-            }
-        });
-    }
-
-    private void status(final String text) {
-        ui.post(new Runnable() {
-            public void run() {
-                toast(text);
+        if (mode == 2 && newAudio == null) {
+            toast("Replacement audio file select cheyandi");
+            return;
+        }
+        if (mode == 0 && !s.video) {
+            toast("Photo ki replacement audio select cheyandi");
+            return;
+        }
+        final File audio = mode == 0 ? s.file : newAudio;
+        final long audioStart = mode == 0 ? start() : audioBar.getProgress() * 100L;
+        final long from = start();
+        final long length = s.video ? Math.max(1000, Math.min(10000, end() - from)) : 5000;
+        final RectF crop = new RectF(cropView.crop);
+        work("Sound video export avutundi...", new Job() {
+            public String run() throws Exception {
+                File temp = new File(getCacheDir(), "wa_sound_" + System.currentTimeMillis() + ".mp4");
+                Mp4Maker.make(s, style, crop, from, length, audio, audioStart, Color.TRANSPARENT, temp);
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, "StickerStudio_Sound_" + System.currentTimeMillis() + ".mp4");
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/StickerStudio");
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                Uri saved = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
+                if (saved == null) throw new IOException("Gallery lo save cheyyalekapoyanu");
+                InputStream in = new FileInputStream(temp);
+                OutputStream out = getContentResolver().openOutputStream(saved);
+                try {
+                    byte[] buffer = new byte[65536];
+                    int n;
+                    while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                } finally {
+                    in.close();
+                    if (out != null) out.close();
+                    temp.delete();
+                }
+                ContentValues ready = new ContentValues();
+                ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                getContentResolver().update(saved, ready, null, null);
+                final Uri shareUri = saved;
+                ui.post(new Runnable() {
+                    public void run() {
+                        Intent send = new Intent(Intent.ACTION_SEND);
+                        send.setType("video/mp4");
+                        send.putExtra(Intent.EXTRA_STREAM, shareUri);
+                        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(send, "Open / share exported sound video"));
+                    }
+                });
+                return "MP4 Gallery > Movies/StickerStudio lo save ayindi. WhatsApp lo sticker tray open chesi + / Create sticker > Gallery video select cheyyandi. WhatsApp editor lo sound/audio option kanipisthe enable chesi sticker send cheyyandi.";
             }
         });
     }
@@ -495,6 +558,7 @@ public class MainActivity extends Activity {
         trimLabel.setText("Start " + time(start()) + "  →  End " + time(end()) + "   (" + time(end() - start()) + ")"
                 + (end() - start() > 10000 ? "\nSticker lo modati 10 sec matrame" : ""));
         preview.clip = null;
+        stopPreviewAudio();
         final long at = tenths * 100L;
         final Source s = source;
         final int id = ++frameRequest;
@@ -531,11 +595,110 @@ public class MainActivity extends Activity {
                         preview.clip = frames;
                         cropView.setVisibility(View.GONE);
                         preview.setVisibility(View.VISIBLE);
+                        startPreviewAudio(s, from, to);
                     }
                 });
                 return null;
             }
         });
+    }
+
+    private void startPreviewAudio(final Source s, final long from, final long to) {
+        stopPreviewAudio();
+        if (!s.video || s.file == null) return;
+        previewAudioActive = true;
+        previewAudioStart = from;
+        previewAudioEnd = to;
+        try {
+            previewPlayer = new MediaPlayer();
+            previewPlayer.setDataSource(s.file.getAbsolutePath());
+            previewPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                public void onPrepared(MediaPlayer player) {
+                    if (!previewAudioActive || source != s) {
+                        stopPreviewAudio();
+                        return;
+                    }
+                    player.seekTo((int) from);
+                    player.start();
+                    ui.removeCallbacks(previewAudioGuard);
+                    ui.post(previewAudioGuard);
+                }
+            });
+            previewPlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                public void onCompletion(MediaPlayer player) {
+                    if (!previewAudioActive || source != s) return;
+                    try {
+                        player.seekTo((int) from);
+                        player.start();
+                    } catch (IllegalStateException ignored) { }
+                }
+            });
+            previewPlayer.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                public boolean onError(MediaPlayer player, int what, int extra) {
+                    stopPreviewAudio();
+                    toast("Ee video audio preview play avvaledu. Video file check cheyyandi.");
+                    return true;
+                }
+            });
+            previewPlayer.prepareAsync();
+        } catch (Exception e) {
+            stopPreviewAudio();
+            toast("Audio preview start avvaledu: " + e.getMessage());
+        }
+    }
+
+    private void startReplacementAudio(File audio, long from, long length) {
+        stopPreviewAudio();
+        previewAudioActive = true;
+        previewAudioStart = from;
+        previewAudioEnd = from + length;
+        try {
+            previewPlayer = new MediaPlayer();
+            previewPlayer.setDataSource(audio.getAbsolutePath());
+            previewPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                public void onPrepared(MediaPlayer player) {
+                    if (!previewAudioActive) { stopPreviewAudio(); return; }
+                    player.seekTo((int) previewAudioStart);
+                    player.start();
+                    ui.removeCallbacks(previewAudioGuard);
+                    ui.post(previewAudioGuard);
+                }
+            });
+            previewPlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                public void onCompletion(MediaPlayer player) {
+                    if (!previewAudioActive) return;
+                    try { player.seekTo((int) previewAudioStart); player.start(); }
+                    catch (IllegalStateException ignored) { }
+                }
+            });
+            previewPlayer.prepareAsync();
+        } catch (Exception e) {
+            stopPreviewAudio();
+            toast("Replacement audio preview start avvaledu");
+        }
+    }
+
+    private void stopPreviewAudio() {
+        previewAudioActive = false;
+        ui.removeCallbacks(previewAudioGuard);
+        if (previewPlayer != null) {
+            try { previewPlayer.stop(); } catch (Exception ignored) { }
+            try { previewPlayer.release(); } catch (Exception ignored) { }
+            previewPlayer = null;
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        stopPreviewAudio();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopPreviewAudio();
+        seeker.shutdownNow();
+        super.onDestroy();
     }
 
     private void createSticker() {
@@ -580,56 +743,6 @@ public class MainActivity extends Activity {
                     }
                 }
                 return ok + "/" + uris.size() + " stickers add ayyayi" + error;
-            }
-        });
-    }
-
-    private void saveMp4() {
-        if (source == null) {
-            toast("Mundu video / photo select cheyandi");
-            return;
-        }
-        final Source s = source;
-        final int mode = soundMode.getCheckedRadioButtonId() - 100;
-        if (mode == 2 && newAudio == null) {
-            toast("Audio file select cheyandi");
-            return;
-        }
-        if (mode == 0 && !s.video) {
-            toast("Photo ki sound ledu. Mute leda Kotha audio select cheyandi");
-            return;
-        }
-        final File audio = mode == 0 ? s.file : mode == 2 ? newAudio : null;
-        final long audioStart = mode == 0 ? start() : audioBar.getProgress() * 100L;
-        final long from = start();
-        final long length = s.video ? Math.max(500, Math.min(5000, end() - from)) : audio != null ? 10000 : 3000;
-        final RectF crop = new RectF(cropView.crop);
-        work("MP4 ready avutundi...", new Job() {
-            public String run() throws Exception {
-                File tmp = new File(getCacheDir(), "out.mp4");
-                Mp4Maker.make(s, style, crop, from, length, audio, audioStart, Color.BLACK, tmp);
-                ContentValues v = new ContentValues();
-                v.put(MediaStore.MediaColumns.DISPLAY_NAME, "sticker_" + System.currentTimeMillis() + ".mp4");
-                v.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
-                v.put("relative_path", "Movies/StickerStudio");
-                final Uri uri = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
-                if (uri == null) throw new IOException("Gallery lo save avvaledu");
-                InputStream in = new FileInputStream(tmp);
-                OutputStream out = getContentResolver().openOutputStream(uri);
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                in.close();
-                out.close();
-                ui.post(new Runnable() {
-                    public void run() {
-                        Intent send = new Intent(Intent.ACTION_SEND).setType("video/mp4")
-                                .putExtra(Intent.EXTRA_STREAM, uri)
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        startActivity(Intent.createChooser(send, "MP4 pampandi"));
-                    }
-                });
-                return "Movies/StickerStudio lo save ayindi";
             }
         });
     }
@@ -779,9 +892,16 @@ public class MainActivity extends Activity {
                             startBar.setMax(max);
                             endBar.setMax(max);
                             startBar.setProgress(0);
-                            endBar.setProgress(Math.min(max, 50));
-                            if (s.video) trimChanged(0);
-                            else trimLabel.setText("Photo ki trim avasaram ledu");
+                            endBar.setProgress(Math.min(max, 100));
+                            if (s.video) {
+                                soundMode.check(100);
+                                select(1);
+                                trimChanged(0);
+                                playClip();
+                            } else {
+                                trimLabel.setText("Photo ki trim avasaram ledu");
+                                select(0);
+                            }
                         }
                     });
                     return null;
@@ -874,7 +994,9 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextColor(Color.WHITE);
-        t.setPadding(0, dp(6), 0, dp(2));
+        t.setTextSize(14);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(0, dp(10), 0, dp(4));
         root.addView(t);
         return t;
     }
@@ -883,6 +1005,7 @@ public class MainActivity extends Activity {
         TextView t = label(s);
         t.setTextColor(0xFF8696A0);
         t.setTextSize(12);
+        t.setTypeface(Typeface.DEFAULT);
         return t;
     }
 
@@ -896,11 +1019,14 @@ public class MainActivity extends Activity {
     private void button(LinearLayout parent, String s, final Runnable action) {
         Button b = new Button(this);
         b.setText(s);
+        b.setTextSize(13);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setAllCaps(false);
         b.setTextColor(Color.WHITE);
         b.setStateListAnimator(null);
         b.setPadding(dp(14), 0, dp(14), 0);
-        b.setBackground(round(parent.getOrientation() == LinearLayout.VERTICAL ? 0xFF00A884 : 0xFF202C33));
+        boolean primary = s.contains("WhatsApp") || s.contains("Sticker create") || s.contains("Play video");
+        b.setBackground(round(primary ? 0xFF16A085 : (parent.getOrientation() == LinearLayout.VERTICAL ? 0xFF263640 : 0xFF202E37)));
         b.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 action.run();

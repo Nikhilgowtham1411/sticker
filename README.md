@@ -26,3 +26,11 @@ This is an unsigned debug APK, suitable for local testing. It is not a Play Stor
 
 
 Build workflow status is tracked in GitHub Actions; the APK is not considered ready until the workflow succeeds and the sound sticker is confirmed inside WhatsApp.
+
+
+## Editor update
+- Uploaded videos open the Trim screen and start visual preview with the original source audio.
+- Original audio is the default; Mute stops playback; replacement audio can be previewed from the selected start point.
+- Trim preview loops the selected video segment and stops audio at the selected end point.
+
+Note: this is app-side preview behavior. It does not make WhatsApp's third-party sticker-pack provider accept sound stickers; that remains unverified and is not part of the documented provider contract.

@@ -223,13 +223,13 @@ public class MainActivity extends Activity {
                 exportSoundVideo();
             }
         });
-        button(root, "Create sound sticker → WhatsApp pack (unsupported)", new Runnable() {
+        button(root, "Create sound sticker → WhatsApp pack", new Runnable() {
             public void run() {
                 createSoundSticker();
             }
         });
         hint("Audio + animated WebP oka pack lo save avutayi. Add to WhatsApp button tho pack install try cheyyandi. "
-                + "Sound-pack integration experimental; WhatsApp official third-party audio schema publish cheyyaledu.");
+                + "Official WhatsApp sound sticker pack format: Ogg/Opus audio + matching sound hash. Max 10 sec and 256 KB per sound.");
 
         tab("Text");
         EditText text = new EditText(this);
@@ -410,12 +410,12 @@ public class MainActivity extends Activity {
         final File audio = mode == 0 ? s.file : newAudio;
         final long audioStart = mode == 0 ? start() : audioBar.getProgress() * 100L;
         final long from = start();
-        final long length = s.video ? Math.max(500, Math.min(5000, end() - from)) : 10000;
+        final long requestedLength = s.video ? Math.max(500, Math.min(10000, end() - from)) : 10000;
         final RectF crop = new RectF(cropView.crop);
         work("Sound sticker pack tayaru avutundi...", new Job() {
             public String run() throws Exception {
                 File ogg = new File(getCacheDir(), "sound_" + System.currentTimeMillis() + ".opus");
-                int seconds = SoundSticker.ogg(audio, audioStart, length, ogg);
+                byte[] webp = Maker.sticker(s, style, crop, from, from + requestedLength);\n                long animationMs = WebpAnim.durationMs(webp);\n                if (animationMs <= 0 || animationMs > 10000) throw new IOException("Sticker animation duration must be 10 seconds or less");\n                int durationMs = SoundSticker.ogg(audio, audioStart, animationMs, ogg);
                 byte[] sound = new byte[(int) ogg.length()];
                 DataInputStream in = new DataInputStream(new FileInputStream(ogg));
                 try { in.readFully(sound); } finally { in.close(); }
@@ -433,9 +433,9 @@ public class MainActivity extends Activity {
                     audioOut.delete();
                     throw new IOException("Generated audio is not a valid Ogg/Opus container");
                 }
-                if (sound.length > 1024 * 1024 || seconds > 10) {
+                if (sound.length > 256 * 1024 || durationMs > 10000) {
                     audioOut.delete();
-                    throw new IOException("WhatsApp sound limit: maximum 1 MB and 10 seconds");
+                    throw new IOException("WhatsApp sound limit: maximum 256 KB and 10 seconds");
                 }
                 // WhatsApp caches packs by image_data_version; bump again after attaching sound.
                 List<Packs.Pack> updated = Packs.load(MainActivity.this);
@@ -446,7 +446,7 @@ public class MainActivity extends Activity {
                 }
                 android.util.Log.i("StickerStudio", "Sound attached: " + audioName
                         + ", bytes=" + sound.length + ", seconds=" + seconds);
-                return "Sound sticker ready (" + seconds + " sec, " + sound.length
+                return "Sound sticker ready (" + durationMs + " ms, " + sound.length
                         + " bytes). Add it to WhatsApp, then test by tapping the speaker icon in a chat.";
             }
         });

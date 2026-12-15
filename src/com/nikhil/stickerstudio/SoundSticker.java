@@ -45,13 +45,14 @@ final class SoundSticker {
         Mp4Maker.write(mux, index, track);
         mux.stop();
         mux.release();
-        return (int) lengthMs;
+        return (int) (mono.length / 2 * 1000L / 48000L);
     }
 
     
     /** Trim or pad to the exact WebP animation duration so audio and animation end together. */
     private static byte[] fitDuration(byte[] input, long durationMs) {
-        int samples = (int) (durationMs * 48L); // 48 kHz = 48 samples per millisecond
+        int requestedSamples = (int) (durationMs * 48L); // 48 kHz = 48 samples per millisecond
+        int samples = ((requestedSamples + 119) / 120) * 120; // Opus supports 2.5 ms frame increments
         byte[] exact = new byte[samples * 2];
         System.arraycopy(input, 0, exact, 0, Math.min(input.length, exact.length));
         return exact;

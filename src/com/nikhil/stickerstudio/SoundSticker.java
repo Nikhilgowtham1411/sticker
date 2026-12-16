@@ -14,12 +14,13 @@ final class SoundSticker {
 
     /** Writes 48 kHz mono Ogg/Opus and returns its length in whole seconds. */
     static int ogg(File source, long startMs, long lengthMs, File out) throws Exception {
+        if (lengthMs <= 0 || lengthMs > 10000) throw new IOException("Sound duration must be 1 to 10 seconds");
         Mp4Maker.Pcm pcm = Mp4Maker.decode(source, startMs, lengthMs);
         if (pcm == null) throw new IOException("Aa file lo sound ledu");
-        final byte[] mono = mono48k(pcm);
+        final byte[] mono = fitDuration(mono48k(pcm), lengthMs);
 
         MediaFormat f = MediaFormat.createAudioFormat("audio/opus", 48000, 1);
-        f.setInteger(MediaFormat.KEY_BIT_RATE, 48000);
+        f.setInteger(MediaFormat.KEY_BIT_RATE, 32000);
         Mp4Maker.Track track = Mp4Maker.encode("audio/opus", f, new Mp4Maker.Feeder() {
             int off = 0;
 
@@ -44,7 +45,17 @@ final class SoundSticker {
         Mp4Maker.write(mux, index, track);
         mux.stop();
         mux.release();
-        return Math.max(1, Math.round(mono.length / 96000f));
+        return (int) (mono.length / 2 * 1000L / 48000L);
+    }
+
+    
+    /** Trim or pad to the exact WebP animation duration so audio and animation end together. */
+    private static byte[] fitDuration(byte[] input, long durationMs) {
+        int requestedSamples = (int) (durationMs * 48L); // 48 kHz = 48 samples per millisecond
+        int samples = ((requestedSamples + 119) / 120) * 120; // Opus supports 2.5 ms frame increments
+        byte[] exact = new byte[samples * 2];
+        System.arraycopy(input, 0, exact, 0, Math.min(input.length, exact.length));
+        return exact;
     }
 
     private static byte[] mono48k(Mp4Maker.Pcm p) {

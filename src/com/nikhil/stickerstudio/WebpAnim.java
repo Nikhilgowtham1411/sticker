@@ -36,6 +36,27 @@ final class WebpAnim {
         return out.toByteArray();
     }
 
+
+    /** Total animated WebP duration from all ANMF frame durations, in milliseconds. */
+    static long durationMs(byte[] webp) {
+        if (webp == null || webp.length < 12) return 0;
+        int p = 12;
+        long total = 0;
+        while (p + 8 <= webp.length) {
+            String id = new String(new char[]{(char) webp[p], (char) webp[p + 1], (char) webp[p + 2], (char) webp[p + 3]});
+            int len = (webp[p + 4] & 255) | ((webp[p + 5] & 255) << 8)
+                    | ((webp[p + 6] & 255) << 16) | ((webp[p + 7] & 255) << 24);
+            int data = p + 8;
+            if (len < 0 || data + (long) len > webp.length) return 0;
+            if ("ANMF".equals(id) && len >= 16) {
+                total += (webp[data + 12] & 255) | ((webp[data + 13] & 255) << 8)
+                        | ((webp[data + 14] & 255) << 16);
+            }
+            p = data + len + (len & 1);
+        }
+        return total;
+    }
+
     private static void copyImageChunks(byte[] f, ByteArrayOutputStream out) {
         int p = 12;
         while (p + 8 <= f.length) {

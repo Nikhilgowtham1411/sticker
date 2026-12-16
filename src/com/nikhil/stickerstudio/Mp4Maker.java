@@ -227,17 +227,22 @@ final class Mp4Maker {
                 floats = m.containsKey("pcm-encoding") && m.getInteger("pcm-encoding") == 4;
             } else if (o >= 0) {
                 idleSince = System.currentTimeMillis();
-                if (info.size > 0 && info.presentationTimeUs >= from && info.presentationTimeUs < to) {
+                if (info.size > 0) {
                     ByteBuffer b = codec.getOutputBuffer(o);
                     b.position(info.offset);
                     b.limit(info.offset + info.size);
                     b.order(java.nio.ByteOrder.nativeOrder());
                     int bytes = floats ? 4 : 2;
+                    int frameBytes = bytes * channels;
+                    int frames = info.size / frameBytes;
+                    int first = (int) Math.max(0, Math.ceil((from - info.presentationTimeUs) * rate / 1000000.0));
+                    int last = (int) Math.min(frames, Math.ceil((to - info.presentationTimeUs) * rate / 1000000.0));
                     int keep = Math.min(2, channels);
-                    while (b.remaining() >= bytes * channels) {
-                        for (int c = 0; c < channels; c++) {
+                    for (int frame = first; frame < last; frame++) {
+                        b.position(info.offset + frame * frameBytes);
+                        for (int ch = 0; ch < channels; ch++) {
                             int v = floats ? (int) (Math.max(-1, Math.min(1, b.getFloat())) * 32767) : b.getShort();
-                            if (c < keep) {
+                            if (ch < keep) {
                                 out.write(v & 255);
                                 out.write((v >> 8) & 255);
                             }

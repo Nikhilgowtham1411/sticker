@@ -640,6 +640,7 @@ public class MainActivity extends Activity {
                     if (!previewAudioActive || source != s) return;
                     try {
                         player.seekTo((int) from);
+                        preview.startClipNow();
                         player.start();
                     } catch (IllegalStateException ignored) { }
                 }

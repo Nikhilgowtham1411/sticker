@@ -622,10 +622,17 @@ public class MainActivity extends Activity {
                         stopPreviewAudio();
                         return;
                     }
+                    player.setOnSeekCompleteListener(new MediaPlayer.OnSeekCompleteListener() {
+                        public void onSeekComplete(MediaPlayer mp) {
+                            if (!previewAudioActive || source != s) return;
+                            // Start both clocks in the same UI callback after the audio seek completes.
+                            preview.startClipNow();
+                            mp.start();
+                            ui.removeCallbacks(previewAudioGuard);
+                            ui.post(previewAudioGuard);
+                        }
+                    });
                     player.seekTo((int) from);
-                    player.start();
-                    ui.removeCallbacks(previewAudioGuard);
-                    ui.post(previewAudioGuard);
                 }
             });
             previewPlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {

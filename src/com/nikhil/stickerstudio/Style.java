@@ -5,7 +5,7 @@ import android.graphics.*;
 /** All look settings of a sticker, plus the code that draws it. */
 final class Style {
     static final String[] ANIMS = {"No animation", "Bounce", "Shake", "Pulse (zoom)", "Wiggle",
-            "Blink", "Rainbow", "Typewriter", "Slide", "Spin"};
+            "Blink", "Rainbow", "Typewriter", "Slide", "Spin", "Fade", "Pop", "Float", "Heartbeat", "Jitter"};
     static final String[] FONTS = {"Bold", "Black", "Serif", "Serif Italic", "Mono", "Cursive",
             "Casual", "Condensed", "Thin", "Small Caps"};
 
@@ -14,6 +14,8 @@ final class Style {
     int textColor = Color.WHITE, outlineColor = Color.BLACK, borderColor = Color.WHITE;
     float textSize = 64, textX = .5f, textY = .82f, border = 0, corner = .1f;
     int anim = 0;
+    boolean textBackground = false;
+    boolean textShadow = true;
 
     static Typeface font(int i) {
         String[] fam = {"sans-serif", "sans-serif-black", "serif", "serif", "monospace", "cursive",
@@ -80,6 +82,11 @@ final class Style {
             }
             case 8: dx = (float) wave * 60; break;
             case 9: rot = t * 360; break;
+            case 10: alpha = (int) (70 + 185 * (0.5f + 0.5f * (float) wave)); break;
+            case 11: zoom = t < .5f ? .65f + .7f * t : 1.35f - .7f * (t - .5f); break;
+            case 12: dy = (float) Math.sin(t * Math.PI * 2) * 18; break;
+            case 13: zoom = 1 + .12f * (float) Math.sin(t * Math.PI * 4); break;
+            case 14: dx = (float) Math.sin(t * Math.PI * 20) * 5; break;
             default: break;
         }
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -99,17 +106,31 @@ final class Style {
         c.rotate(rot);
         c.scale(zoom, zoom);
         float y = -(full.length - 1) * lh / 2 + p.getTextSize() * .35f;
+        if (textBackground) {
+            float widestLine = 0;
+            for (String line : lines) widestLine = Math.max(widestLine, p.measureText(line));
+            Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bg.setColor(0xB8000000);
+            float pad = p.getTextSize() * .22f;
+            RectF plate = new RectF(-widestLine / 2 - pad, y - p.getTextSize() * .85f - pad,
+                    widestLine / 2 + pad, y + (lines.length - 1) * lh + p.getTextSize() * .25f + pad);
+            c.drawRoundRect(plate, p.getTextSize() * .22f, p.getTextSize() * .22f, bg);
+        }
         for (String line : lines) {
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeJoin(Paint.Join.ROUND);
             p.setStrokeWidth(p.getTextSize() * .14f);
             p.setColor(outlineColor);
             p.setAlpha(outlineColor == 0 ? 0 : alpha);
+            if (textShadow) p.setShadowLayer(p.getTextSize() * .12f, 0, p.getTextSize() * .06f, 0x99000000);
             c.drawText(line, 0, y, p);
+            p.clearShadowLayer();
             p.setStyle(Paint.Style.FILL);
             p.setColor(color);
+            if (textShadow) p.setShadowLayer(p.getTextSize() * .16f, 0, p.getTextSize() * .08f, 0xCC000000);
             p.setAlpha(alpha);
             c.drawText(line, 0, y, p);
+            p.clearShadowLayer();
             y += lh;
         }
         c.restore();

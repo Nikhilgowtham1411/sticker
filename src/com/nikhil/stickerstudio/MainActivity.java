@@ -281,9 +281,31 @@ public class MainActivity extends Activity {
         colors(new Pick() {
             public void on(int v) {
                 style.outlineColor = v;
+                preview.invalidate();
             }
         });
-        hint("Preview meeda drag chesthe text kadulutundi.");
+        button(root, "▰  Text background on / off", new Runnable() {
+            public void run() {
+                style.textBackground = !style.textBackground;
+                preview.invalidate();
+                toast(style.textBackground ? "Text background on" : "Text background off");
+            }
+        });
+        button(root, "✦  Text shadow on / off", new Runnable() {
+            public void run() {
+                style.textShadow = !style.textShadow;
+                preview.invalidate();
+                toast(style.textShadow ? "Text shadow on" : "Text shadow off");
+            }
+        });
+        button(root, "Center text", new Runnable() {
+            public void run() {
+                style.textX = .5f;
+                style.textY = .82f;
+                preview.invalidate();
+            }
+        });
+        hint("Text ni preview meeda drag chesi position set cheyyandi. Font, color, outline, shadow, background and 15 animation styles.");
 
         
         tab("Border");

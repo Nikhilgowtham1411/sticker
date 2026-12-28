@@ -12,6 +12,7 @@ final class Source {
     File file;
     boolean video;
     long durationMs;
+    private int videoWidth, videoHeight;
     private MediaMetadataRetriever retriever;
     private Bitmap photo;
 
@@ -41,6 +42,16 @@ final class Source {
             s.retriever.setDataSource(s.file.getPath());
             String d = s.retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
             s.durationMs = d == null ? 0 : Long.parseLong(d);
+            String vw = s.retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+            String vh = s.retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+            String rotation = s.retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+            s.videoWidth = vw == null ? 0 : Integer.parseInt(vw);
+            s.videoHeight = vh == null ? 0 : Integer.parseInt(vh);
+            if (rotation != null && (Integer.parseInt(rotation) == 90 || Integer.parseInt(rotation) == 270)) {
+                int swap = s.videoWidth;
+                s.videoWidth = s.videoHeight;
+                s.videoHeight = swap;
+            }
         } else {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;
@@ -82,12 +93,26 @@ final class Source {
                 Math.max(1, Math.round(b.getHeight() * k)), true);
     }
 
-    /** Frame cut to the crop box (0..1 coords) and scaled so its long side is at most maxSide. */
+    /** Decode a bounded-size video frame before cropping; avoids full-resolution 4K frame allocations. */
     Bitmap cropped(long ms, RectF crop, int maxSide) {
-        Bitmap b = frame(ms);
+        Bitmap b;
+        if (video && videoWidth > 0 && videoHeight > 0) {
+            int decodeSide = Math.max(720, Math.min(1024, maxSide * 2));
+            float scale = Math.min(1f, decodeSide / (float) Math.max(videoWidth, videoHeight));
+            int dw = Math.max(1, Math.round(videoWidth * scale));
+            int dh = Math.max(1, Math.round(videoHeight * scale));
+            long safe = Math.max(0, Math.min(ms, durationMs - 40));
+            synchronized (this) {
+                b = retriever.getScaledFrameAtTime(safe * 1000,
+                        MediaMetadataRetriever.OPTION_CLOSEST, dw, dh);
+            }
+            if (b == null) b = frame(ms);
+        } else {
+            b = frame(ms);
+        }
         if (b == null) return null;
-        int x = Math.max(0, Math.round(crop.left * b.getWidth()));
-        int y = Math.max(0, Math.round(crop.top * b.getHeight()));
+        int x = Math.max(0, Math.min(b.getWidth() - 1, Math.round(crop.left * b.getWidth())));
+        int y = Math.max(0, Math.min(b.getHeight() - 1, Math.round(crop.top * b.getHeight())));
         int w = Math.max(1, Math.min(b.getWidth() - x, Math.round(crop.width() * b.getWidth())));
         int h = Math.max(1, Math.min(b.getHeight() - y, Math.round(crop.height() * b.getHeight())));
         float k = Math.min(1f, maxSide / (float) Math.max(w, h));

@@ -228,7 +228,13 @@ public class MainActivity extends Activity {
                 createSoundSticker();
             }
         });
-        hint("Audio + animated WebP oka pack lo save avutayi. Add to WhatsApp button tho pack install try cheyyandi. "
+        button(root, "✂  Split full video into 10-sec sound stickers", new Runnable() {
+            public void run() {
+                createAllSoundStickers();
+            }
+        });
+        hint("Full video ni 10-sec clips ga split chesi, prathi clip original audio tho same pack lo add chestundi. " +
+                "WhatsApp pack limit: 30 stickers. "
                 + "Official WhatsApp sound sticker pack format: Ogg/Opus audio + matching sound hash. Max 10 sec and 256 KB per sound.");
 
         tab("Text");
@@ -475,6 +481,76 @@ public class MainActivity extends Activity {
                         + ", bytes=" + sound.length + ", durationMs=" + durationMs);
                 return "Sound sticker ready (" + durationMs + " ms, " + sound.length
                         + " bytes). Add it to WhatsApp, then tap the speaker icon to test.";
+            }
+        });
+    }
+
+    /** Split the entire source video into <=10-second animated sound stickers. */
+    private void createAllSoundStickers() {
+        if (source == null || !source.video) {
+            toast("Long video select cheyandi");
+            return;
+        }
+        final Source s = source;
+        final long duration = s.durationMs;
+        if (duration < 1000) {
+            toast("Video at least 1 second undali");
+            return;
+        }
+        final RectF crop = new RectF(cropView.crop);
+        work("Video ni 10-sec sound stickers ga split chestunnanu...", new Job() {
+            public String run() throws Exception {
+                int created = 0;
+                int failed = 0;
+                long at = 0;
+                while (at < duration && created < 30) {
+                    long remaining = duration - at;
+                    long length = Math.min(10000, remaining);
+                    if (length < 1000) {
+                        at = Math.max(0, duration - 1000);
+                        length = duration - at;
+                    }
+                    File ogg = new File(getCacheDir(), "batch_sound_" +
+                            System.currentTimeMillis() + "_" + created + ".opus");
+                    try {
+                        byte[] webp = Maker.sticker(s, style, crop, at, at + length);
+                        long animationMs = WebpAnim.durationMs(webp);
+                        if (animationMs <= 0 || animationMs > 10000)
+                            throw new IOException("Invalid sticker animation duration");
+                        int audioMs = SoundSticker.ogg(s.file, at, animationMs, ogg);
+                        byte[] sound = new byte[(int) ogg.length()];
+                        DataInputStream in = new DataInputStream(new FileInputStream(ogg));
+                        try { in.readFully(sound); } finally { in.close(); }
+                        if (sound.length < 4 || sound[0] != 'O' || sound[1] != 'g' ||
+                                sound[2] != 'g' || sound[3] != 'S' ||
+                                sound.length > 256 * 1024 || audioMs > 10000) {
+                            throw new IOException("Audio validation failed at " + time(at));
+                        }
+                        byte[] tagged = SoundSticker.tag(webp, sound);
+                        packId = Packs.add(MainActivity.this, packId, tagged);
+                        Packs.Pack p = Packs.find(Packs.load(MainActivity.this), packId);
+                        if (p == null || p.files.isEmpty())
+                            throw new IOException("Sticker pack save avvaledu");
+                        String stickerName = p.files.get(p.files.size() - 1);
+                        String audioName = stickerName.substring(0, stickerName.lastIndexOf('.')) + ".opus";
+                        File audioOut = new File(Packs.dir(MainActivity.this, p), audioName);
+                        FileOutputStream out = new FileOutputStream(audioOut);
+                        try { out.write(sound); } finally { out.close(); }
+                        List<Packs.Pack> updated = Packs.load(MainActivity.this);
+                        Packs.Pack up = Packs.find(updated, p.id);
+                        if (up != null) { up.version++; Packs.save(MainActivity.this, updated); }
+                        created++;
+                    } catch (Exception e) {
+                        failed++;
+                        android.util.Log.e("StickerStudio", "Batch sound clip failed at " + at, e);
+                    } finally {
+                        ogg.delete();
+                    }
+                    at += length;
+                }
+                String extra = at < duration ? " (30 sticker WhatsApp pack limit reached; remaining video not added)" : "";
+                return created + " sound stickers created, " + failed + " failed." + extra +
+                        " Pack tab lo review chesi WhatsApp ki add cheyyandi.";
             }
         });
     }

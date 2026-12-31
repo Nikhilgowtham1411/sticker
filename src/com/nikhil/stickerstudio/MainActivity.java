@@ -35,6 +35,10 @@ public class MainActivity extends Activity {
     private RadioGroup soundMode;
     private LinearLayout packRow, root;
     private String packId = "";
+    private final List<String> batchPackIds = new ArrayList<String>();
+    private int batchAddIndex = 0;
+    private boolean batchAddActive = false;
+    private String batchMode = "stickers";
     private volatile int frameRequest;
     private boolean busy;
     private MediaPlayer previewPlayer;
@@ -228,14 +232,20 @@ public class MainActivity extends Activity {
                 createSoundSticker();
             }
         });
-        button(root, "✂  Split full video into 10-sec sound stickers", new Runnable() {
+        LinearLayout batchModes = scrollRow();
+        button(batchModes, "STICKERS", new Runnable() {
+            public void run() { batchMode = "stickers"; toast("Sticker mode: 10-sec clips / 30 per pack"); }
+        });
+        button(batchModes, "GIFS", new Runnable() {
+            public void run() { batchMode = "gifs"; toast("GIF mode: 30-sec WhatsApp-ready video clips"); }
+        });
+        button(root, "✂  Create all clips from long video", new Runnable() {
             public void run() {
-                createAllSoundStickers();
+                if ("gifs".equals(batchMode)) createAllGifs();
+                else createAllSoundStickers();
             }
         });
-        hint("Full video ni 10-sec clips ga split chesi, prathi clip original audio tho same pack lo add chestundi. " +
-                "WhatsApp pack limit: 30 stickers. "
-                + "Official WhatsApp sound sticker pack format: Ogg/Opus audio + matching sound hash. Max 10 sec and 256 KB per sound.");
+        hint("Maximum source length: 300 minutes. Stickers: 10 sec each, 30 per pack. GIF mode exports 30-sec MP4 clips that WhatsApp can send as GIF-style videos.");
 
         tab("Text");
         EditText text = new EditText(this);
@@ -485,72 +495,87 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Split the entire source video into <=10-second animated sound stickers. */
+    /** Split up to 300 minutes into 10-second sound stickers; Packs.add rolls over at 30. */
     private void createAllSoundStickers() {
-        if (source == null || !source.video) {
-            toast("Long video select cheyandi");
-            return;
-        }
+        if (source == null || !source.video) { toast("Long video select cheyandi"); return; }
         final Source s = source;
-        final long duration = s.durationMs;
-        if (duration < 1000) {
-            toast("Video at least 1 second undali");
-            return;
-        }
+        final long duration = Math.min(s.durationMs, 300L * 60L * 1000L);
+        if (duration < 1000) { toast("Video at least 1 second undali"); return; }
         final RectF crop = new RectF(cropView.crop);
-        work("Video ni 10-sec sound stickers ga split chestunnanu...", new Job() {
+        final String initialPack = packId;
+        batchPackIds.clear();
+        work("Preparing 10-sec sticker packs...", new Job() {
             public String run() throws Exception {
-                int created = 0;
-                int failed = 0;
+                int created = 0, failed = 0;
                 long at = 0;
-                while (at < duration && created < 30) {
-                    long remaining = duration - at;
-                    long length = Math.min(10000, remaining);
-                    if (length < 1000) {
-                        at = Math.max(0, duration - 1000);
-                        length = duration - at;
-                    }
-                    File ogg = new File(getCacheDir(), "batch_sound_" +
-                            System.currentTimeMillis() + "_" + created + ".opus");
+                String activePack = initialPack;
+                while (at < duration) {
+                    long length = Math.min(10000, duration - at);
+                    if (length < 1000) { at = Math.max(0, duration - 1000); length = duration - at; }
+                    File ogg = new File(getCacheDir(), "batch_sound_" + System.nanoTime() + ".opus");
                     try {
                         byte[] webp = Maker.sticker(s, style, crop, at, at + length);
                         long animationMs = WebpAnim.durationMs(webp);
-                        if (animationMs <= 0 || animationMs > 10000)
-                            throw new IOException("Invalid sticker animation duration");
+                        if (animationMs <= 0 || animationMs > 10000) throw new IOException("Invalid sticker duration");
                         int audioMs = SoundSticker.ogg(s.file, at, animationMs, ogg);
                         byte[] sound = new byte[(int) ogg.length()];
                         DataInputStream in = new DataInputStream(new FileInputStream(ogg));
                         try { in.readFully(sound); } finally { in.close(); }
-                        if (sound.length < 4 || sound[0] != 'O' || sound[1] != 'g' ||
-                                sound[2] != 'g' || sound[3] != 'S' ||
-                                sound.length > 256 * 1024 || audioMs > 10000) {
+                        if (sound.length < 4 || sound[0] != 'O' || sound[1] != 'g' || sound[2] != 'g' ||
+                                sound[3] != 'S' || sound.length > 256 * 1024 || audioMs > 10000)
                             throw new IOException("Audio validation failed at " + time(at));
-                        }
-                        byte[] tagged = SoundSticker.tag(webp, sound);
-                        packId = Packs.add(MainActivity.this, packId, tagged);
-                        Packs.Pack p = Packs.find(Packs.load(MainActivity.this), packId);
-                        if (p == null || p.files.isEmpty())
-                            throw new IOException("Sticker pack save avvaledu");
+                        activePack = Packs.add(MainActivity.this, activePack, SoundSticker.tag(webp, sound));
+                        if (!batchPackIds.contains(activePack)) batchPackIds.add(activePack);
+                        Packs.Pack p = Packs.find(Packs.load(MainActivity.this), activePack);
+                        if (p == null || p.files.isEmpty()) throw new IOException("Sticker pack save avvaledu");
                         String stickerName = p.files.get(p.files.size() - 1);
                         String audioName = stickerName.substring(0, stickerName.lastIndexOf('.')) + ".opus";
                         File audioOut = new File(Packs.dir(MainActivity.this, p), audioName);
                         FileOutputStream out = new FileOutputStream(audioOut);
                         try { out.write(sound); } finally { out.close(); }
-                        List<Packs.Pack> updated = Packs.load(MainActivity.this);
-                        Packs.Pack up = Packs.find(updated, p.id);
-                        if (up != null) { up.version++; Packs.save(MainActivity.this, updated); }
                         created++;
                     } catch (Exception e) {
                         failed++;
-                        android.util.Log.e("StickerStudio", "Batch sound clip failed at " + at, e);
-                    } finally {
-                        ogg.delete();
-                    }
+                        android.util.Log.e("StickerStudio", "Batch clip failed at " + at, e);
+                    } finally { ogg.delete(); }
                     at += length;
                 }
-                String extra = at < duration ? " (30 sticker WhatsApp pack limit reached; remaining video not added)" : "";
-                return created + " sound stickers created, " + failed + " failed." + extra +
-                        " Pack tab lo review chesi WhatsApp ki add cheyyandi.";
+                packId = activePack;
+                return created + " stickers created, " + failed + " failed across " + batchPackIds.size() +
+                        " pack(s). Pack tab lo review chesi Add to WhatsApp tap cheyandi.";
+            }
+        });
+    }
+
+    /** WhatsApp GIF sharing uses short looping MP4 video clips; save 30-second clips separately. */
+    private void createAllGifs() {
+        if (source == null || !source.video) { toast("Long video select cheyandi"); return; }
+        final Source s = source;
+        final long duration = Math.min(s.durationMs, 300L * 60L * 1000L);
+        final RectF crop = new RectF(cropView.crop);
+        final int mode = soundMode.getCheckedRadioButtonId() - 100;
+        final File audio = mode == 0 ? s.file : (mode == 2 ? newAudio : null);
+        if (mode == 2 && audio == null) { toast("Replacement audio select cheyandi"); return; }
+        final long audioStart = mode == 0 ? 0 : audioBar.getProgress() * 100L;
+        work("Creating 30-sec GIF-style clips...", new Job() {
+            public String run() throws Exception {
+                int made = 0, failed = 0;
+                File dir = new File(getExternalFilesDir(null), "GIFs");
+                if (!dir.exists() && !dir.mkdirs()) throw new IOException("GIF folder create avvaledu");
+                for (long at = 0; at < duration; at += 30000) {
+                    long length = Math.min(30000, duration - at);
+                    if (length < 1000) break;
+                    File out = new File(dir, String.format(java.util.Locale.US, "clip_%04d.mp4", made + 1));
+                    try {
+                        Mp4Maker.make(s, style, crop, at, length, audio, audioStart + at, Color.BLACK, out);
+                        made++;
+                    } catch (Exception e) {
+                        failed++;
+                        android.util.Log.e("StickerStudio", "GIF clip failed at " + at, e);
+                    }
+                }
+                return made + " WhatsApp GIF-style MP4 clips saved in Android/data/com.nikhil.stickerstudio/files/GIFs; " +
+                        failed + " failed. Note: these are MP4 clips, not .gif image files.";
             }
         });
     }
@@ -937,23 +962,48 @@ public class MainActivity extends Activity {
     }
 
     private void addToWhatsApp() {
-        Packs.Pack p = current();
-        if (p == null || p.files.isEmpty()) {
-            toast("Mundu sticker create cheyandi");
+        if (!batchPackIds.isEmpty()) {
+            batchAddActive = true;
+            batchAddIndex = 0;
+            confirmNextBatchPack();
             return;
         }
+        Packs.Pack p = current();
+        if (p == null || p.files.isEmpty()) { toast("Mundu sticker create cheyandi"); return; }
+        launchPackToWhatsApp(p);
+    }
+
+    private void confirmNextBatchPack() {
+        while (batchAddIndex < batchPackIds.size()) {
+            final Packs.Pack p = Packs.find(Packs.load(this), batchPackIds.get(batchAddIndex));
+            final int shown = batchAddIndex + 1;
+            if (p == null || p.files.isEmpty()) { batchAddIndex++; continue; }
+            new AlertDialog.Builder(this).setTitle("Add pack " + shown + "/" + batchPackIds.size() + " to WhatsApp?")
+                    .setMessage(p.name + " • " + p.files.size() + "/30 stickers")
+                    .setPositiveButton("Yes", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) { launchPackToWhatsApp(p); }
+                    }).setNegativeButton("No", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) { batchAddIndex++; confirmNextBatchPack(); }
+                    }).setOnCancelListener(new DialogInterface.OnCancelListener() {
+                        public void onCancel(DialogInterface d) { batchAddIndex++; confirmNextBatchPack(); }
+                    }).show();
+            return;
+        }
+        batchAddActive = false;
+        toast("All selected pack prompts completed.");
+    }
+
+    private void launchPackToWhatsApp(Packs.Pack p) {
         Intent i = new Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK");
         i.putExtra("sticker_pack_id", p.id);
         i.putExtra("sticker_pack_authority", StickerProvider.AUTHORITY);
         i.putExtra("sticker_pack_name", p.name);
         for (String pkg : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
-            try {
-                startActivityForResult(i.setPackage(pkg), ADD_WHATSAPP);
-                return;
-            } catch (ActivityNotFoundException ignored) {
-            }
+            try { startActivityForResult(i.setPackage(pkg), ADD_WHATSAPP); return; }
+            catch (ActivityNotFoundException ignored) { }
         }
         toast("WhatsApp kanipinchaledu");
+        if (batchAddActive) { batchAddIndex++; confirmNextBatchPack(); }
     }
 
     // ---------- picking files ----------
@@ -969,10 +1019,11 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int code, int result, Intent data) {
         if (code == ADD_WHATSAPP) {
             String error = data == null ? null : data.getStringExtra("validation_error");
-            if (error != null) {
-                new AlertDialog.Builder(this).setTitle("WhatsApp error").setMessage(error)
-                        .setPositiveButton("OK", null).show();
-            }
+            if (error != null) new AlertDialog.Builder(this).setTitle("WhatsApp error").setMessage(error)
+                    .setPositiveButton("OK", null).show();
+            if (batchAddActive) { batchAddIndex++; ui.post(new Runnable() {
+                public void run() { confirmNextBatchPack(); }
+            }); }
             return;
         }
         if (result != RESULT_OK || data == null) return;

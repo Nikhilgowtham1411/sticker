@@ -34,6 +34,12 @@ final class Mp4Maker {
 
     static void make(final Source src, final Style st, final RectF crop, final long startMs, long lengthMs,
                      File audioFile, long audioStartMs, final int background, File out) throws Exception {
+        make(src, st, crop, startMs, lengthMs, audioFile, audioStartMs, background, 1.0f, out);
+    }
+
+    /** speed=2 samples source twice as fast while keeping the requested output duration. */
+    static void make(final Source src, final Style st, final RectF crop, final long startMs, long lengthMs,
+                     File audioFile, long audioStartMs, final int background, final float speed, File out) throws Exception {
         Pcm pcm = null;
         if (audioFile != null) {
             pcm = decode(audioFile, audioStartMs, lengthMs);
@@ -59,8 +65,8 @@ final class Mp4Maker {
                     return false;
                 }
                 float sec = i / (float) FPS;
-                Bitmap in = src.cropped(startMs + (long) (sec * 1000), crop, SIZE);
-                if (in == null) in = last != null ? last : src.cropped(startMs, crop, SIZE);
+                Bitmap in = src.cropped(startMs + (long) (sec * 1000 * speed), crop, SIZE);
+                if (in == null) in = last != null ? last : src.cropped(startMs + (long) (sec * 1000 * speed), crop, SIZE);
                 last = in;
                 canvas.eraseColor(background);
                 st.draw(new Canvas(canvas), SIZE, in, null, sec);

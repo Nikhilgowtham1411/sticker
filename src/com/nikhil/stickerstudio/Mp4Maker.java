@@ -9,7 +9,7 @@ import java.util.List;
 
 /** 512x512 H.264 video with optional AAC sound. */
 final class Mp4Maker {
-    private static final int SIZE = 512, FPS = 20;
+    private static final int SIZE = 512, FPS = 12;
 
     static final class Pcm {
         byte[] data;
@@ -34,6 +34,12 @@ final class Mp4Maker {
 
     static void make(final Source src, final Style st, final RectF crop, final long startMs, long lengthMs,
                      File audioFile, long audioStartMs, final int background, File out) throws Exception {
+        make(src, st, crop, startMs, lengthMs, audioFile, audioStartMs, background, 1.0f, out);
+    }
+
+    /** speed=2 samples source twice as fast while keeping the requested output duration. */
+    static void make(final Source src, final Style st, final RectF crop, final long startMs, long lengthMs,
+                     File audioFile, long audioStartMs, final int background, final float speed, File out) throws Exception {
         Pcm pcm = null;
         if (audioFile != null) {
             pcm = decode(audioFile, audioStartMs, lengthMs);
@@ -44,7 +50,7 @@ final class Mp4Maker {
         final int frames = (int) Math.max(1, lengthMs * FPS / 1000);
         MediaFormat vf = MediaFormat.createVideoFormat("video/avc", SIZE, SIZE);
         vf.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
-        vf.setInteger(MediaFormat.KEY_BIT_RATE, 1500000);
+        vf.setInteger(MediaFormat.KEY_BIT_RATE, 650000);
         vf.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
         vf.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         final Bitmap canvas = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
@@ -59,8 +65,8 @@ final class Mp4Maker {
                     return false;
                 }
                 float sec = i / (float) FPS;
-                Bitmap in = src.cropped(startMs + (long) (sec * 1000), crop, SIZE);
-                if (in == null) in = last != null ? last : src.cropped(startMs, crop, SIZE);
+                Bitmap in = src.cropped(startMs + (long) (sec * 1000 * speed), crop, SIZE);
+                if (in == null) in = last != null ? last : src.cropped(startMs + (long) (sec * 1000 * speed), crop, SIZE);
                 last = in;
                 canvas.eraseColor(background);
                 st.draw(new Canvas(canvas), SIZE, in, null, sec);
@@ -227,17 +233,22 @@ final class Mp4Maker {
                 floats = m.containsKey("pcm-encoding") && m.getInteger("pcm-encoding") == 4;
             } else if (o >= 0) {
                 idleSince = System.currentTimeMillis();
-                if (info.size > 0 && info.presentationTimeUs >= from && info.presentationTimeUs < to) {
+                if (info.size > 0) {
                     ByteBuffer b = codec.getOutputBuffer(o);
                     b.position(info.offset);
                     b.limit(info.offset + info.size);
                     b.order(java.nio.ByteOrder.nativeOrder());
                     int bytes = floats ? 4 : 2;
+                    int frameBytes = bytes * channels;
+                    int frames = info.size / frameBytes;
+                    int first = (int) Math.max(0, Math.ceil((from - info.presentationTimeUs) * rate / 1000000.0));
+                    int last = (int) Math.min(frames, Math.ceil((to - info.presentationTimeUs) * rate / 1000000.0));
                     int keep = Math.min(2, channels);
-                    while (b.remaining() >= bytes * channels) {
-                        for (int c = 0; c < channels; c++) {
+                    for (int frame = first; frame < last; frame++) {
+                        b.position(info.offset + frame * frameBytes);
+                        for (int ch = 0; ch < channels; ch++) {
                             int v = floats ? (int) (Math.max(-1, Math.min(1, b.getFloat())) * 32767) : b.getShort();
-                            if (c < keep) {
+                            if (ch < keep) {
                                 out.write(v & 255);
                                 out.write((v >> 8) & 255);
                             }

@@ -13,7 +13,12 @@ final class PreviewView extends View {
     private final CropView cropView;
     /** Already cropped frames to play, at 8 fps; null shows the current still frame. */
     List<Bitmap> clip;
-    private final long born = SystemClock.uptimeMillis();
+    private long clipStartedAt = SystemClock.uptimeMillis();
+
+    void startClipNow() {
+        clipStartedAt = SystemClock.uptimeMillis();
+        invalidate();
+    }
 
     PreviewView(Context c, Style style, CropView cropView) {
         super(c);
@@ -43,7 +48,7 @@ final class PreviewView extends View {
         c.translate((getWidth() - size) / 2f, (getHeight() - size) / 2f);
         c.drawRect(0, 0, size, size, checks);
         Bitmap f = cropView.frame;
-        float sec = (SystemClock.uptimeMillis() - born) / 1000f;
+        float sec = (SystemClock.uptimeMillis() - clipStartedAt) / 1000f;
         if (f != null) {
             if (clip != null && !clip.isEmpty()) {
                 style.draw(c, size, clip.get((int) (sec * 8) % clip.size()), null, sec);

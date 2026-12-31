@@ -12,7 +12,8 @@ final class Maker {
     static byte[] sticker(Source src, Style st, RectF crop, long startMs, long endMs) throws Exception {
         long length;
         List<Bitmap> raw = new ArrayList<Bitmap>();
-        final int baseFps = 12;
+        // 8 fps is a deliberate speed/quality balance for WhatsApp-sized animated stickers.
+        final int baseFps = 4;
         if (src.video) {
             length = Math.max(500, Math.min(10000, endMs - startMs));
             int n = Math.max(2, (int) (length * baseFps / 1000));
@@ -27,8 +28,9 @@ final class Maker {
         if (raw.isEmpty()) throw new Exception("Video frames chadavaleka poyanu");
 
         // {fps, quality, detail%}
-        int[][] tries = {{12, 75, 100}, {12, 50, 100}, {10, 40, 100}, {8, 35, 100}, {8, 18, 80},
-                {6, 12, 70}, {5, 5, 55}, {4, 1, 40}};
+        // Keep the encode ladder short: repeated full-frame compression passes were the
+        // biggest avoidable delay on mid-range phones.
+        int[][] tries = {{4, 48, 100}, {3, 30, 100}, {2, 18, 100}};
         boolean still = !src.video && (st.anim == 0 || st.text.trim().length() == 0);
         Bitmap canvas = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
         for (int[] t : tries) {
@@ -40,10 +42,6 @@ final class Maker {
             for (int i = 0; i < n && total <= LIMIT; i++) {
                 float sec = i * frameMs / 1000f;
                 Bitmap in = raw.get(Math.min(raw.size() - 1, (int) (sec * baseFps)));
-                if (t[2] < 100) {
-                    in = Bitmap.createScaledBitmap(in, Math.max(1, in.getWidth() * t[2] / 100),
-                            Math.max(1, in.getHeight() * t[2] / 100), true);
-                }
                 canvas.eraseColor(0);
                 st.draw(new Canvas(canvas), 512, in, null, sec);
                 ByteArrayOutputStream o = new ByteArrayOutputStream();

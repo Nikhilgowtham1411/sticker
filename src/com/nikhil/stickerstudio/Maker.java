@@ -13,7 +13,7 @@ final class Maker {
         long length;
         List<Bitmap> raw = new ArrayList<Bitmap>();
         // 8 fps is a deliberate speed/quality balance for WhatsApp-sized animated stickers.
-        final int baseFps = 8;
+        final int baseFps = 4;
         if (src.video) {
             length = Math.max(500, Math.min(10000, endMs - startMs));
             int n = Math.max(2, (int) (length * baseFps / 1000));
@@ -30,7 +30,7 @@ final class Maker {
         // {fps, quality, detail%}
         // Keep the encode ladder short: repeated full-frame compression passes were the
         // biggest avoidable delay on mid-range phones.
-        int[][] tries = {{8, 48, 100}, {6, 30, 100}, {5, 18, 100}};
+        int[][] tries = {{4, 48, 100}, {3, 30, 100}, {2, 18, 100}};
         boolean still = !src.video && (st.anim == 0 || st.text.trim().length() == 0);
         Bitmap canvas = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
         for (int[] t : tries) {

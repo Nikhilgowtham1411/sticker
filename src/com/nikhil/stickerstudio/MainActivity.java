@@ -547,35 +547,60 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** WhatsApp GIF sharing uses short looping MP4 video clips; save 30-second clips separately. */
+    /** Export silent, WhatsApp-GIF-ready clips. WhatsApp's GIF toggle requires clips under six seconds. */
     private void createAllGifs() {
         if (source == null || !source.video) { toast("Long video select cheyandi"); return; }
         final Source s = source;
         final long duration = Math.min(s.durationMs, 300L * 60L * 1000L);
+        if (duration < 1000) { toast("Video at least 1 second undali"); return; }
         final RectF crop = new RectF(cropView.crop);
-        final int mode = soundMode.getCheckedRadioButtonId() - 100;
-        final File audio = mode == 0 ? s.file : (mode == 2 ? newAudio : null);
-        if (mode == 2 && audio == null) { toast("Replacement audio select cheyandi"); return; }
-        final long audioStart = mode == 0 ? 0 : audioBar.getProgress() * 100L;
-        work("Creating 30-sec GIF-style clips...", new Job() {
+        work("Creating silent WhatsApp GIF clips...", new Job() {
             public String run() throws Exception {
+                final long clipMs = 5000L;
                 int made = 0, failed = 0;
-                File dir = new File(getExternalFilesDir(null), "GIFs");
-                if (!dir.exists() && !dir.mkdirs()) throw new IOException("GIF folder create avvaledu");
-                for (long at = 0; at < duration; at += 30000) {
-                    long length = Math.min(30000, duration - at);
-                    if (length < 1000) break;
-                    File out = new File(dir, String.format(java.util.Locale.US, "clip_%04d.mp4", made + 1));
+                long total = (duration + clipMs - 1) / clipMs;
+                for (long at = 0; at < duration; at += clipMs) {
+                    long length = Math.min(clipMs, duration - at);
+                    if (length < 500) break;
+                    File temp = new File(getCacheDir(), "wa_gif_" + System.nanoTime() + ".mp4");
+                    Uri saved = null;
                     try {
-                        Mp4Maker.make(s, style, crop, at, length, audio, audioStart + at, Color.BLACK, out);
+                        // Null audioFile is deliberate: WhatsApp GIFs are silent.
+                        Mp4Maker.make(s, style, crop, at, length, null, 0, Color.BLACK, temp);
+                        ContentValues values = new ContentValues();
+                        values.put(MediaStore.MediaColumns.DISPLAY_NAME,
+                                String.format(java.util.Locale.US, "StickerStudio_GIF_%04d.mp4", made + 1));
+                        values.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+                        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/StickerStudio/GIFs");
+                        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                        saved = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
+                        if (saved == null) throw new IOException("Gallery item create avvaledu");
+                        InputStream in = new FileInputStream(temp);
+                        OutputStream out = getContentResolver().openOutputStream(saved);
+                        if (out == null) throw new IOException("Gallery output open avvaledu");
+                        try {
+                            byte[] buffer = new byte[65536];
+                            int n;
+                            while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                        } finally {
+                            in.close();
+                            out.close();
+                        }
+                        ContentValues ready = new ContentValues();
+                        ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                        getContentResolver().update(saved, ready, null, null);
                         made++;
                     } catch (Exception e) {
                         failed++;
-                        android.util.Log.e("StickerStudio", "GIF clip failed at " + at, e);
+                        if (saved != null) getContentResolver().delete(saved, null, null);
+                        android.util.Log.e("StickerStudio", "WhatsApp GIF clip failed at " + at, e);
+                    } finally {
+                        temp.delete();
                     }
                 }
-                return made + " WhatsApp GIF-style MP4 clips saved in Android/data/com.nikhil.stickerstudio/files/GIFs; " +
-                        failed + " failed. Note: these are MP4 clips, not .gif image files.";
+                return made + " silent clips saved to Movies/StickerStudio/GIFs (" + failed +
+                        " failed). WhatsApp > Chat > Attach > Gallery > select a clip > tap GIF > Send. " +
+                        "Each clip is under 6 seconds for WhatsApp GIF mode.";
             }
         });
     }

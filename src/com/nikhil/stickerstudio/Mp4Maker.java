@@ -9,7 +9,7 @@ import java.util.List;
 
 /** 512x512 H.264 video with optional AAC sound. */
 final class Mp4Maker {
-    private static final int SIZE = 512, FPS = 20;
+    private static final int SIZE = 512, FPS = 12;
 
     static final class Pcm {
         byte[] data;
@@ -44,7 +44,7 @@ final class Mp4Maker {
         final int frames = (int) Math.max(1, lengthMs * FPS / 1000);
         MediaFormat vf = MediaFormat.createVideoFormat("video/avc", SIZE, SIZE);
         vf.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
-        vf.setInteger(MediaFormat.KEY_BIT_RATE, 1500000);
+        vf.setInteger(MediaFormat.KEY_BIT_RATE, 650000);
         vf.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
         vf.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         final Bitmap canvas = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
